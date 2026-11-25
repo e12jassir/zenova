@@ -20,6 +20,7 @@ import { useTvNavigation } from "./lib/tv-nav";
 import { uiStore } from "./lib/ui";
 import { PLATFORMS } from "./lib/platforms";
 import { THEMES, usePalette } from "./lib/themes";
+import { useTvMode } from "./lib/tv-mode";
 import { Brand } from "./pages/Brand";
 import { Browse } from "./pages/Browse";
 import { Categories, Genre } from "./pages/Categories";
@@ -59,6 +60,7 @@ function renderPage(route: Route) {
 
 export default function App() {
   useTvNavigation();
+  const tvMode = useTvMode();
   const profile = useActiveProfile();
   const settings = useSettings();
   const route = useRoute();
@@ -101,34 +103,40 @@ export default function App() {
   }, [profile]);
 
   return (
-    <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
+    <MotionConfig reducedMotion={settings.reduceMotion || tvMode ? "always" : "user"}>
       {!profile && <ProfileGate />}
 
       {profile && (
         <div key={profile.id} className="min-h-screen bg-ink">
           {/* Atmosphere dissolve when the palette changes (theme or platform hub). */}
-          <motion.div
-            key={paletteKey}
-            initial={{ opacity: 0.7 }}
-            animate={{ opacity: 0 }}
-            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-none fixed inset-0 z-[45] bg-ink"
-          />
+          {!tvMode && (
+            <motion.div
+              key={paletteKey}
+              initial={{ opacity: 0.7 }}
+              animate={{ opacity: 0 }}
+              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none fixed inset-0 z-[45] bg-ink"
+            />
+          )}
           <Sidebar />
           <MobileNav />
           <TopBar />
           <main className="relative overflow-x-clip md:pl-[84px]">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={pageKey}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
-                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              >
-                {renderPage(route)}
-              </motion.div>
-            </AnimatePresence>
+            {tvMode ? (
+              <div key={pageKey}>{renderPage(route)}</div>
+            ) : (
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={pageKey}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
+                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {renderPage(route)}
+                </motion.div>
+              </AnimatePresence>
+            )}
             <footer
               className={`border-t border-line pt-10 pb-28 text-sm text-dim md:pb-12 ${GUTTER}`}
             >
@@ -173,7 +181,7 @@ export default function App() {
               </div>
             </footer>
           </main>
-          <HoverPreview />
+          {!tvMode && <HoverPreview />}
           <DetailsModal />
           <Player />
         </div>

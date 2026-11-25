@@ -84,6 +84,34 @@ export const upgradeImageUrl = (url: string, id?: string): string => {
     .replace("/t/p/w1280/", "/t/p/original/");
 };
 
+export type ImageSlot = "card-landscape" | "card-poster" | "hero";
+
+export function optimizeImageUrl(
+  url: string | undefined,
+  slot: ImageSlot,
+  tv = false,
+): string | undefined {
+  if (!url) return url;
+  if (slot === "card-landscape") {
+    return url
+      .replace(/\/t\/p\/(?:original|w1280|w780)\//, "/t/p/w500/")
+      .replace("/background/orig/", "/background/medium/")
+      .replace("/background/large/", "/background/medium/");
+  }
+  if (slot === "card-poster") {
+    return url.replace(
+      /\/t\/p\/(?:original|w1280|w780|w500)\//,
+      tv ? "/t/p/w342/" : "/t/p/w500/",
+    );
+  }
+  if (slot === "hero" && tv) {
+    return url
+      .replace("/t/p/original/", "/t/p/w1280/")
+      .replace("/background/orig/", "/background/large/");
+  }
+  return url;
+}
+
 const metahub = (kind: "background" | "logo" | "poster", id: string) =>
   kind === "background"
     ? `https://images.metahub.space/background/orig/${id}/img`

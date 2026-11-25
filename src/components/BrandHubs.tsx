@@ -16,6 +16,7 @@ export function BrandHubs({ title = "Tus plataformas" }: { title?: string }) {
     <section>
       <RailHeader eyebrow="Estudios y canales" title={title} />
       <div
+        data-tv-row="rail"
         className={cx(
           "no-scrollbar rail-track flex snap-x gap-3 overflow-x-auto sm:gap-4 lg:grid lg:grid-cols-5 lg:overflow-visible",
           GUTTER,
@@ -56,6 +57,7 @@ function BrandHubCard({ id, index }: { id: PlatformId; index: number }) {
             <div className="absolute inset-0 opacity-25 transition-opacity duration-700 ease-[var(--ease-spring)] group-hover/hub:opacity-100">
               <SmartImage
                 src={covers[0].background}
+                slot="card-landscape"
                 alt=""
                 className="absolute inset-0 size-full scale-110 object-cover group-hover/hub:animate-[drift_14s_cubic-bezier(0.32,0.72,0,1)_infinite_alternate]"
               />

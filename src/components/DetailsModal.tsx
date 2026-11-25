@@ -24,6 +24,7 @@ import { PLATFORMS } from "../lib/platforms";
 import { navigate } from "../lib/router";
 import { actions, useProfileData } from "../lib/store";
 import { matchScore, useAffinities } from "../lib/taste";
+import { useTvMode } from "../lib/tv-mode";
 import { ui, useUi } from "../lib/ui";
 import { episodeKey, type Episode, type MediaItem } from "../lib/types";
 import { Bezel } from "./Bezel";
@@ -35,6 +36,7 @@ import { YouTubeBackdrop } from "./YouTubeBackdrop";
 export function DetailsModal() {
   const item = useUi((s) => s.details);
   const playerOpen = useUi((s) => Boolean(s.player));
+  const tvMode = useTvMode();
   useBodyLock(Boolean(item));
 
   useEffect(() => {
@@ -55,7 +57,10 @@ export function DetailsModal() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.25, delay: 0.05 } }}
-          className="fixed inset-0 z-[70] overflow-y-auto bg-black/70 backdrop-blur-md"
+          className={cx(
+            "fixed inset-0 z-[70] overflow-y-auto",
+            tvMode ? "bg-black/90" : "bg-black/70 backdrop-blur-md",
+          )}
           onClick={(e) => e.target === e.currentTarget && ui.closeDetails()}
           role="dialog"
           aria-modal="true"
@@ -76,6 +81,7 @@ export function DetailsModal() {
 type Tab = "episodes" | "similar" | "about";
 
 function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
+  const tvMode = useTvMode();
   const { details, loading } = useMeta(base);
   const item = details?.item
     ? { ...base, ...details.item, logo: base.logo || details.item.logo }
@@ -97,14 +103,14 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
   const trailer = item.trailers[0];
 
   useEffect(() => {
-    if (!autoplayPreviews || !trailer || paused) {
+    if (tvMode || !autoplayPreviews || !trailer || paused) {
       setVideoOn(false);
       setPlaying(false);
       return;
     }
     const t = window.setTimeout(() => setVideoOn(true), 1200);
     return () => window.clearTimeout(t);
-  }, [autoplayPreviews, trailer, paused]);
+  }, [tvMode, autoplayPreviews, trailer, paused]);
 
   const resumeLabel = (() => {
     if (!progress || progress.completed) return "Reproducir";
@@ -156,6 +162,7 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
           >
             <SmartImage
               src={item.background}
+              slot="hero"
               alt=""
               loading="eager"
               className="animate-kenburns absolute inset-0 size-full object-cover"

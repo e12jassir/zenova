@@ -108,6 +108,7 @@ export function TopBar() {
       >
         <form
           onSubmit={submit}
+          data-tv-row="topbar"
           className={cx(
             "glass flex h-12 w-full items-center gap-3 rounded-full px-5 transition-all duration-300",
             (focused || showDropdown) && "shadow-[0_20px_60px_-10px_rgba(0,0,0,0.85)]",

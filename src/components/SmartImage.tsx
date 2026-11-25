@@ -1,22 +1,28 @@
 import { useEffect, useState, type ImgHTMLAttributes } from "react";
+import { optimizeImageUrl, type ImageSlot } from "../lib/cinemeta";
 import { cx } from "../lib/format";
+import { isTvMode } from "../lib/tv-mode";
 
 /** Image that fades in on load and swaps to a fallback URL or node on error. */
 export function SmartImage({
   className,
   fallback,
   fallbackSrc,
+  slot,
   src,
   onLoad,
   ...rest
 }: ImgHTMLAttributes<HTMLImageElement> & {
   fallback?: React.ReactNode;
   fallbackSrc?: string;
+  slot?: ImageSlot;
 }) {
   const [usedFallback, setUsedFallback] = useState(false);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
+  const tv = isTvMode();
 
-  const activeSrc = !usedFallback ? src : fallbackSrc;
+  const rawSrc = !usedFallback ? src : fallbackSrc;
+  const activeSrc = slot ? optimizeImageUrl(rawSrc, slot, tv) : rawSrc;
 
   useEffect(() => {
     setUsedFallback(false);
@@ -45,8 +51,8 @@ export function SmartImage({
         }
       }}
       className={cx(
-        "transition-opacity duration-700",
-        state === "ok" ? "opacity-100" : "opacity-0",
+        tv ? "opacity-100" : "transition-opacity duration-700",
+        !tv && (state === "ok" ? "opacity-100" : "opacity-0"),
         className,
       )}
     />

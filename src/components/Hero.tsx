@@ -18,6 +18,7 @@ import { maturity, MATURITY_HINT } from "../lib/maturity";
 import { EASE_GLIDE, EASE_SPRING } from "../lib/motion";
 import { actions, useProfileData } from "../lib/store";
 import { matchScore, useAffinities } from "../lib/taste";
+import { useTvMode } from "../lib/tv-mode";
 import { ui, useUi } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
 import { GlassButton, IconButton, PrimaryButton } from "./Buttons";
@@ -56,6 +57,7 @@ export function Hero({
   eyebrowFor?: (item: MediaItem, index: number) => ReactNode;
   loading?: boolean;
 }) {
+  const tvMode = useTvMode();
   const data = useProfileData();
   const aff = useAffinities(data);
   const { autoplayPreviews, heroAutoAdvance, previewSound } = data.settings;
@@ -76,7 +78,7 @@ export function Hero({
   );
   const item = details?.item ? { ...baseItem, ...details.item } : baseItem;
   const trailer = item?.trailers[0];
-  const canPlayVideo = autoplayPreviews && !overlayOpen && onScreen && Boolean(trailer);
+  const canPlayVideo = !tvMode && autoplayPreviews && !overlayOpen && onScreen && Boolean(trailer);
 
   const go = (next: number) => {
     if (!items.length) return;
@@ -115,8 +117,9 @@ export function Hero({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, autoAdvancing]);
 
-  const frame =
-    "relative h-[82vh] max-h-[980px] min-h-[560px] w-full overflow-hidden bg-ink sm:h-[88vh] md:-ml-[84px] md:w-[calc(100%+84px)]";
+  const frame = tvMode
+    ? "relative h-[60vh] w-full overflow-hidden bg-ink md:-ml-[84px] md:w-[calc(100%+84px)]"
+    : "relative h-[82vh] max-h-[980px] min-h-[560px] w-full overflow-hidden bg-ink sm:h-[88vh] md:-ml-[84px] md:w-[calc(100%+84px)]";
 
   if (!item) {
     return (
@@ -171,6 +174,7 @@ export function Hero({
           >
             <SmartImage
               src={item.background}
+              slot="hero"
               alt=""
               loading="eager"
               className="animate-kenburns absolute inset-0 size-full object-cover"
@@ -256,7 +260,7 @@ export function Hero({
                 {item.synopsis}
               </motion.p>
             </motion.div>
-            <motion.div variants={rise} className="flex flex-wrap items-center gap-3">
+            <motion.div variants={rise} data-tv-row="hero" className="flex flex-wrap items-center gap-3">
               <PrimaryButton onClick={() => ui.play(item)}>
                 <Play className="size-5 fill-ink" />
                 {resumable ? "Reanudar" : "Reproducir"}
@@ -323,6 +327,7 @@ export function Hero({
             {items.map((it, i) => (
               <button
                 key={it.id}
+                tabIndex={-1}
                 onClick={() => go(i)}
                 aria-label={`Ir a ${it.title}`}
                 className="group/dot flex h-5 items-center px-0.5"
@@ -344,6 +349,7 @@ export function Hero({
           {([-1, 1] as const).map((d) => (
             <button
               key={d}
+              tabIndex={-1}
               onClick={() => go(index + d)}
               aria-label={d === 1 ? "Siguiente" : "Anterior"}
               className={cx(

@@ -266,10 +266,74 @@
   }
 }
 
-/* -------------------- 10-Foot TV Focus Styles -------------------- */
+/* -------------------- 10-Foot TV Focus & 60 FPS Pipeline -------------------- */
+html[data-tv="true"] .rail-track {
+  scroll-behavior: auto !important;
+  scroll-snap-type: none !important;
+}
+
+html[data-tv="true"] .glass,
+html[data-tv="true"] [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: rgba(20, 16, 14, 0.94) !important;
+  box-shadow: none !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-tv="true"] [class*="drop-shadow"] {
+  filter: none !important;
+}
+
+html[data-tv="true"] .animate-kenburns,
+html[data-tv="true"] .animate-drift,
+html[data-tv="true"] .skeleton {
+  animation: none !important;
+}
+
+html[data-tv="true"] .lift {
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+
+html[data-tv="true"] .lift::after {
+  display: none !important;
+}
+
+html[data-tv="true"] .lift:focus-visible,
+html[data-tv="true"] .lift:has(:focus-visible) {
+  transform: scale(1.045) !important;
+  z-index: 20;
+}
+
+html[data-tv-compact="true"] [data-tv-sidebar] {
+  display: flex !important;
+}
+
+html[data-tv-compact="true"] [data-tv-mobile-nav] {
+  display: none !important;
+}
+
+html[data-tv="true"] main {
+  padding-left: 72px !important;
+}
+
+html[data-tv-compact="true"] [data-card="landscape"] {
+  width: 18.5vw !important;
+}
+
+html[data-tv-compact="true"] [data-card="poster"] {
+  width: 11.5vw !important;
+}
+
+html[data-tv-compact="true"] [data-card="top10"] {
+  width: 9.5vw !important;
+}
+
 html[data-tv-nav="true"] :focus,
 html[data-tv-nav="true"] :focus-visible {
   outline: 3px solid var(--color-accent) !important;
   outline-offset: 3px;
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 28%, transparent);
+  box-shadow: 0 0 0 5px rgba(240, 166, 64, 0.25) !important;
 }

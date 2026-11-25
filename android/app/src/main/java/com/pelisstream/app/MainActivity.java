@@ -1,21 +1,46 @@
 package com.pelisstream.app;
 
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private boolean isTelevision = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ZenovaNativePlayerPlugin.class);
         super.onCreate(savedInstanceState);
+
+        UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        this.isTelevision = uiModeManager != null
+            && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+
         if (this.bridge != null && this.bridge.getWebView() != null) {
-            WebSettings settings = this.bridge.getWebView().getSettings();
+            WebView webView = this.bridge.getWebView();
+            WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);
+
+            if (this.isTelevision) {
+                settings.setUseWideViewPort(true);
+                settings.setLoadWithOverviewMode(true);
+                String ua = settings.getUserAgentString();
+                if (ua != null && !ua.contains("ZenovaTV/1.0")) {
+                    settings.setUserAgentString(ua + " ZenovaTV/1.0");
+                }
+                webView.setFocusable(true);
+                webView.setFocusableInTouchMode(true);
+                webView.requestFocus();
+            }
         }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -34,6 +59,39 @@ public class MainActivity extends BridgeActivity {
             () -> TorrServerManager.ensureRunning(getApplicationContext()),
             "torrserver-warmup"
         ).start();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (this.isTelevision && this.bridge != null && this.bridge.getWebView() != null) {
+            int keyCode = event.getKeyCode();
+            String dir = null;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) dir = "up";
+            else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) dir = "down";
+            else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) dir = "left";
+            else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) dir = "right";
+
+            if (dir != null) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    final String js =
+                        "window.__zenovaTvKey && window.__zenovaTvKey('"
+                            + dir
+                            + "',"
+                            + event.getRepeatCount()
+                            + ");";
+                    this.bridge.getWebView().evaluateJavascript(js, null);
+                }
+                return true;
+            }
+
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                WebView webView = this.bridge.getWebView();
+                if (!webView.hasFocus()) {
+                    webView.requestFocus();
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

@@ -4,6 +4,7 @@ import { DedupeScope } from "../lib/dedupe";
 import { navigate } from "../lib/router";
 import { getPlatformCatalog, interleave } from "../lib/platforms";
 import { useActiveProfile } from "../lib/store";
+import { useTvMode } from "../lib/tv-mode";
 import type { MediaItem } from "../lib/types";
 import { BrandHubs } from "../components/BrandHubs";
 import { Hero, SourceEyebrow } from "../components/Hero";
@@ -44,6 +45,7 @@ function useHeroMix(kids: boolean) {
 export function Home() {
   const profile = useActiveProfile();
   const kids = profile?.kids ?? false;
+  const tvMode = useTvMode();
   const hero = useHeroMix(kids);
   const year = String(currentYear());
 
@@ -158,68 +160,72 @@ export function Home() {
                 source={{ kind: "platform", platform: "nfx", type: "movie" }}
                 variant="poster"
               />
-              <SourceRail
-                order={9}
-                title="Joyas de la crítica en HBO Max"
-                source={{ kind: "platform", platform: "hbm", sort: "rating" }}
-              />
-              <SourceRail
-                order={10}
-                title="Acción y adrenalina"
-                source={{ kind: "catalog", query: { type: "movie", genre: "Action" } }}
-                onSeeAll={() => navigate({ name: "genre", genre: "Action" })}
-              />
-              <SourceRail
-                order={11}
-                title="Series de ciencia ficción"
-                source={{ kind: "catalog", query: { type: "series", genre: "Sci-Fi" } }}
-              />
-              <SourceRail
-                order={12}
-                title="Comedias para desconectar"
-                source={{ kind: "platform", platform: "amp", genres: ["Comedy"] }}
-              />
-              <SourceRail
-                order={13}
-                title="Crimen y misterio"
-                source={{ kind: "catalog", query: { type: "series", genre: "Crime" } }}
-                variant="poster"
-              />
-              <SourceRail
-                order={14}
-                title={`Series nuevas de ${year}`}
-                source={{
-                  kind: "catalog",
-                  query: { type: "series", catalog: "year", genre: year },
-                }}
-              />
-              <SourceRail
-                order={15}
-                title="Suspenso que no te deja respirar"
-                source={{ kind: "catalog", query: { type: "movie", genre: "Thriller" } }}
-              />
-              <SourceRail
-                order={16}
-                title="Animación para todas las edades"
-                source={{ kind: "platform", platform: "dnp", genres: ["Animation"] }}
-                variant="poster"
-              />
-              <SourceRail
-                order={17}
-                title="Documentales fascinantes"
-                source={{ kind: "catalog", query: { type: "movie", genre: "Documentary" } }}
-              />
-              <SourceRail
-                order={18}
-                title="Noches de terror"
-                source={{ kind: "catalog", query: { type: "movie", genre: "Horror" } }}
-              />
-              <SourceRail
-                order={19}
-                title="Clásicos mejor valorados"
-                source={{ kind: "catalog", query: { type: "movie", catalog: "imdbRating" } }}
-                variant="poster"
-              />
+              {!tvMode && (
+                <>
+                  <SourceRail
+                    order={9}
+                    title="Joyas de la crítica en HBO Max"
+                    source={{ kind: "platform", platform: "hbm", sort: "rating" }}
+                  />
+                  <SourceRail
+                    order={10}
+                    title="Acción y adrenalina"
+                    source={{ kind: "catalog", query: { type: "movie", genre: "Action" } }}
+                    onSeeAll={() => navigate({ name: "genre", genre: "Action" })}
+                  />
+                  <SourceRail
+                    order={11}
+                    title="Series de ciencia ficción"
+                    source={{ kind: "catalog", query: { type: "series", genre: "Sci-Fi" } }}
+                  />
+                  <SourceRail
+                    order={12}
+                    title="Comedias para desconectar"
+                    source={{ kind: "platform", platform: "amp", genres: ["Comedy"] }}
+                  />
+                  <SourceRail
+                    order={13}
+                    title="Crimen y misterio"
+                    source={{ kind: "catalog", query: { type: "series", genre: "Crime" } }}
+                    variant="poster"
+                  />
+                  <SourceRail
+                    order={14}
+                    title={`Series nuevas de ${year}`}
+                    source={{
+                      kind: "catalog",
+                      query: { type: "series", catalog: "year", genre: year },
+                    }}
+                  />
+                  <SourceRail
+                    order={15}
+                    title="Suspenso que no te deja respirar"
+                    source={{ kind: "catalog", query: { type: "movie", genre: "Thriller" } }}
+                  />
+                  <SourceRail
+                    order={16}
+                    title="Animación para todas las edades"
+                    source={{ kind: "platform", platform: "dnp", genres: ["Animation"] }}
+                    variant="poster"
+                  />
+                  <SourceRail
+                    order={17}
+                    title="Documentales fascinantes"
+                    source={{ kind: "catalog", query: { type: "movie", genre: "Documentary" } }}
+                  />
+                  <SourceRail
+                    order={18}
+                    title="Noches de terror"
+                    source={{ kind: "catalog", query: { type: "movie", genre: "Horror" } }}
+                  />
+                  <SourceRail
+                    order={19}
+                    title="Clásicos mejor valorados"
+                    source={{ kind: "catalog", query: { type: "movie", catalog: "imdbRating" } }}
+                    variant="poster"
+                  />
+                </>
+              )}
             </>
           )}
         </div>

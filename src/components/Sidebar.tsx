@@ -97,7 +97,7 @@ function RailItem({
           {badge > 9 ? "9+" : badge}
         </span>
       )}
-      <span className="glass pointer-events-none absolute left-[64px] z-50 -translate-x-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold text-fg opacity-0 transition duration-200 group-hover/item:translate-x-0 group-hover/item:opacity-100">
+      <span className="glass pointer-events-none absolute left-[64px] z-50 -translate-x-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold text-fg opacity-0 transition duration-200 group-hover/item:translate-x-0 group-hover/item:opacity-100 group-focus-visible/item:translate-x-0 group-focus-visible/item:opacity-100">
         {item.label}
       </span>
     </a>
@@ -134,7 +134,11 @@ export function Sidebar() {
   return (
     <nav
       aria-label="Navegación principal"
-      className="pointer-events-none fixed inset-y-0 left-0 z-50 hidden w-[360px] flex-col items-start gap-3 overflow-y-auto no-scrollbar py-4 pl-3 md:flex"
+      data-tv-sidebar
+      className={cx(
+        "pointer-events-none fixed inset-y-0 left-0 z-50 hidden flex-col items-start gap-3 overflow-y-auto no-scrollbar py-4 pl-3 md:flex",
+        switcher ? "w-[320px]" : "w-[76px] focus-within:w-[220px]",
+      )}
     >
       {/* Esquina superior izquierda: Perfil (solo imagen, sin mini panel) */}
       <div ref={switcherRef} className="pointer-events-auto relative shrink-0">
@@ -280,7 +284,7 @@ export function MobileNav() {
 
   return (
     <>
-      <div ref={menuRef} className="fixed top-4 right-4 z-50 md:hidden">
+      <div ref={menuRef} data-tv-mobile-nav className="fixed top-4 right-4 z-50 md:hidden">
         <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
@@ -372,7 +376,7 @@ export function MobileNav() {
         </AnimatePresence>
       </div>
 
-      <nav className="glass fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-2xl px-2 py-2 md:hidden">
+      <nav data-tv-mobile-nav className="glass fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-2xl px-2 py-2 md:hidden">
         {MOBILE_TABS.map((item) => {
           const Icon = item.icon;
           const active = item.match.includes(route.name);

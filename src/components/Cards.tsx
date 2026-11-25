@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { cx } from "../lib/format";
 import { canHover } from "../lib/hooks";
 import { hover } from "../lib/hover";
+import { useTvMode } from "../lib/tv-mode";
 import { ui } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
 import { SmartImage, TitleLogo } from "./SmartImage";
@@ -49,7 +50,11 @@ export function LandscapeCard({
 }) {
   const { ref, ...handlers } = useCardHandlers(item, "landscape");
   return (
-    <div ref={ref} className={cx("lift relative shrink-0 snap-start rounded-[14px]", className)}>
+    <div
+      ref={ref}
+      data-card="landscape"
+      className={cx("lift relative shrink-0 snap-start rounded-[14px]", className)}
+    >
       <button
         {...handlers}
         className="group/card relative block aspect-video w-full overflow-hidden rounded-[14px] bg-surface text-left refract"
@@ -57,11 +62,13 @@ export function LandscapeCard({
       >
         <SmartImage
           src={item.background}
+          slot="card-landscape"
           alt=""
           className="absolute inset-0 size-full object-cover"
           fallback={
             <SmartImage
               src={item.poster}
+              slot="card-poster"
               alt=""
               className="absolute inset-0 size-full object-cover"
             />
@@ -95,7 +102,11 @@ export function PosterCard({
 }) {
   const { ref, ...handlers } = useCardHandlers(item, "poster");
   return (
-    <div ref={ref} className={cx("lift relative shrink-0 snap-start rounded-[14px]", className)}>
+    <div
+      ref={ref}
+      data-card="poster"
+      className={cx("lift relative shrink-0 snap-start rounded-[14px]", className)}
+    >
       <button
         {...handlers}
         className="relative block aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-surface text-left refract"
@@ -103,6 +114,7 @@ export function PosterCard({
       >
         <SmartImage
           src={item.poster}
+          slot="card-poster"
           fallbackSrc={item.posterFallback}
           alt=""
           className="absolute inset-0 size-full object-cover"
@@ -195,11 +207,13 @@ export function Top10Card({
       <div ref={ref} className="lift relative z-10 rounded-[12px]">
         <button
           {...handlers}
+          data-card="top10"
           className="relative block aspect-[2/3] w-[28vw] overflow-hidden rounded-[12px] bg-surface refract sm:w-[19vw] md:w-[14vw] lg:w-[10.5vw] xl:w-[9.2vw] 2xl:w-[8vw]"
           aria-label={`${rank}. ${item.title}`}
         >
           <SmartImage
             src={item.poster}
+            slot="card-poster"
             alt=""
             className="absolute inset-0 size-full object-cover"
           />
@@ -222,8 +236,10 @@ export function ContinueCard({
   onResume: () => void;
   onRemove: () => void;
 }) {
+  const tvMode = useTvMode();
   return (
     <div
+      data-card="landscape"
       className={cx(
         "group/cont lift relative shrink-0 snap-start rounded-[14px]",
         CARD_W.landscape,
@@ -237,6 +253,7 @@ export function ContinueCard({
         >
           <SmartImage
             src={item.background}
+            slot="card-landscape"
             alt=""
             className="absolute inset-0 size-full object-cover"
           />
@@ -253,6 +270,7 @@ export function ContinueCard({
       </div>
       <button
         onClick={onRemove}
+        tabIndex={tvMode ? -1 : 0}
         aria-label="Quitar de Continuar viendo"
         title="Quitar de Continuar viendo"
         className="absolute top-2.5 right-2.5 flex size-8 items-center justify-center rounded-full bg-black/60 text-fg opacity-0 backdrop-blur-md transition-opacity duration-300 group-hover/cont:opacity-100 group-focus-within/cont:opacity-100 hover:bg-black/80 max-md:opacity-100"

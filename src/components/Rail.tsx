@@ -6,6 +6,7 @@ import { useDedupe } from "../lib/dedupe";
 import { cx } from "../lib/format";
 import { useInView } from "../lib/hooks";
 import { useSource, type RailSource } from "../lib/sources";
+import { useTvMode } from "../lib/tv-mode";
 import type { MediaItem } from "../lib/types";
 import { CARD_W, CardSkeleton, LandscapeCard, PosterCard, Top10Card } from "./Cards";
 
@@ -122,6 +123,7 @@ export function Rail({
         <div
           ref={scroller}
           onScroll={measure}
+          data-tv-row="rail"
           className={cx(
             "rail-track no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth sm:gap-3",
             GUTTER,
@@ -230,19 +232,21 @@ export function SourceRail({
   exclude?: (item: MediaItem) => boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const visible = useInView(ref, "700px");
+  const tvMode = useTvMode();
+  const effectiveLimit = tvMode ? Math.min(limit, 12) : limit;
+  const visible = useInView(ref, tvMode ? "1100px 0px" : "700px", !tvMode);
   const { items, loading, error } = useSource(source, visible);
   const pool = exclude ? items.filter((i) => !exclude(i)) : items;
   const shown = useDedupe(
     rest.ranked ? undefined : order,
     pool,
-    rest.ranked ? 10 : limit,
+    rest.ranked ? 10 : effectiveLimit,
     minItems,
   );
   const tooFew = !loading && shown.length < (rest.ranked ? 1 : minItems);
   return (
     <div ref={ref} className="min-h-[1px]">
-      {!error && !tooFew && (visible || shown.length > 0) && (
+      {!error && !tooFew && (tvMode ? visible : visible || shown.length > 0) && (
         <ItemsRail {...rest} items={shown} loading={loading || !visible} />
       )}
       {!visible && <div className="h-56" />}

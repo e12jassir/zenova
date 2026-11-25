@@ -1,9 +1,28 @@
 import { useEffect, useRef } from "react";
 import { canUseAndroidExoPlayer, exitAndroidApp } from "./android-player";
 import { navigate, useRoute } from "./router";
+import { isTvMode } from "./tv-mode";
 import { ui, uiStore } from "./ui";
 
 type Direction = "up" | "down" | "left" | "right";
+
+interface LogicalRow {
+  kind: "rail" | "group";
+  container?: HTMLElement;
+  top: number;
+  items: HTMLElement[];
+}
+
+declare global {
+  interface Window {
+    __zenovaTvKey?: (dir: Direction, repeatCount: number) => void;
+  }
+}
+
+const rowMemory = new WeakMap<Element, HTMLElement>();
+let lastContentFocus: HTMLElement | null = null;
+let lastNativeDpadAt = 0;
+let lastStepAt = 0;
 
 const TV_NAV_KEY_CODES = new Set([19, 20, 21, 22, 23, 37, 38, 39, 40]);
 
@@ -52,100 +71,281 @@ function isBackKey(e: KeyboardEvent): boolean {
   return false;
 }
 
-function isVisible(el: HTMLElement): boolean {
+function isElementRenderable(el: HTMLElement, requireOpacity: boolean): boolean {
+  if (!el.isConnected) return false;
   const style = getComputedStyle(el);
+  if (style.display === "none") return false;
+  if (style.visibility === "hidden") return false;
+  if (style.pointerEvents === "none") return false;
+  if (requireOpacity && Number.parseFloat(style.opacity || "1") <= 0.05) return false;
   if (el.offsetParent === null && style.position !== "fixed") return false;
-  if (style.visibility === "hidden" || style.pointerEvents === "none") return false;
-  if (Number.parseFloat(style.opacity || "1") <= 0.05) return false;
   if (el.closest('[aria-hidden="true"]')) return false;
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
 }
 
-function isInsideFixedChrome(el: HTMLElement, scope: ParentNode): boolean {
-  let node: HTMLElement | null = el;
-  while (node && node !== document.body && node !== scope) {
-    const pos = getComputedStyle(node).position;
-    if (pos === "fixed" && node.getAttribute("role") !== "dialog") {
-      return true;
-    }
-    node = node.parentElement;
-  }
-  return false;
-}
-
-function getActiveScope(): ParentNode {
-  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(isVisible);
-  if (dialogs.length > 0) return dialogs[dialogs.length - 1];
-  return document;
+function isVisible(el: HTMLElement): boolean {
+  return isElementRenderable(el, true);
 }
 
 function getFocusableElements(scope: ParentNode): HTMLElement[] {
   return Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible);
 }
 
-function findNextElement(
-  current: HTMLElement,
-  candidates: HTMLElement[],
-  dir: Direction,
-  constrainToViewportX = false,
-): HTMLElement | null {
-  const cur = current.getBoundingClientRect();
-  const cx = cur.left + cur.width / 2;
-  const cy = cur.top + cur.height / 2;
-  const vw = window.innerWidth;
+function focusElement(el: HTMLElement, options?: { rememberContent?: boolean }): void {
+  el.focus({ preventScroll: true });
 
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
-
-  for (const el of candidates) {
-    if (el === current) continue;
-    const r = el.getBoundingClientRect();
-    const ex = r.left + r.width / 2;
-    const ey = r.top + r.height / 2;
-    const dx = ex - cx;
-    const dy = ey - cy;
-
-    let primary = 0;
-    let secondary = 0;
-
-    if (dir === "right") {
-      if (dx <= 4) continue;
-      const vOverlap = Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top);
-      const maxH = Math.max(cur.height, r.height);
-      if (vOverlap <= 0 && Math.abs(dy) > maxH * 0.65) continue;
-      primary = dx;
-      secondary = Math.abs(dy);
-    } else if (dir === "left") {
-      if (dx >= -4) continue;
-      const vOverlap = Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top);
-      const maxH = Math.max(cur.height, r.height);
-      if (vOverlap <= 0 && Math.abs(dy) > maxH * 0.65) continue;
-      primary = -dx;
-      secondary = Math.abs(dy);
-    } else if (dir === "down") {
-      const tolerance = Math.min(cur.height, r.height) * 0.35;
-      if (r.top < cur.bottom - tolerance || dy <= 16) continue;
-      if (constrainToViewportX && (ex < 0 || ex > vw)) continue;
-      primary = dy;
-      secondary = Math.abs(dx);
-    } else if (dir === "up") {
-      const tolerance = Math.min(cur.height, r.height) * 0.35;
-      if (r.bottom > cur.top + tolerance || dy >= -16) continue;
-      if (constrainToViewportX && (ex < 0 || ex > vw)) continue;
-      primary = -dy;
-      secondary = Math.abs(dx);
-    }
-
-    const weight = dir === "up" || dir === "down" ? 2.8 : 2.5;
-    const score = primary + secondary * weight;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
+  const railEl = el.closest<HTMLElement>('[data-tv-row="rail"]');
+  if (railEl) {
+    rowMemory.set(railEl, el);
+    const railRect = railEl.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const pad = Math.max(24, Math.round(railRect.width * 0.05));
+    if (elRect.left < railRect.left + pad) {
+      railEl.scrollLeft = Math.max(0, railEl.scrollLeft - (railRect.left + pad - elRect.left));
+    } else if (elRect.right > railRect.right - pad) {
+      railEl.scrollLeft += elRect.right - (railRect.right - pad);
     }
   }
 
+  const dialog = el.closest<HTMLElement>('[role="dialog"]');
+  if (options?.rememberContent && !dialog) {
+    lastContentFocus = el;
+  }
+
+  const r = el.getBoundingClientRect();
+  const vh = window.innerHeight;
+  if (dialog) {
+    if (dialog.scrollHeight > dialog.clientHeight + 2) {
+      if (r.top < 40) {
+        dialog.scrollTop = Math.max(0, dialog.scrollTop - (40 - r.top));
+      } else if (r.bottom > vh - 40) {
+        dialog.scrollTop += r.bottom - (vh - 40);
+      }
+    }
+  } else if (options?.rememberContent && (r.top < vh * 0.16 || r.bottom > vh * 0.84)) {
+    window.scrollTo({
+      top: Math.max(0, window.scrollY + r.top - vh * 0.3),
+      behavior: isTvMode() ? "auto" : "smooth",
+    });
+  }
+}
+
+function buildRows(root: ParentNode, excludeRoot?: Element | null): LogicalRow[] {
+  const rows: LogicalRow[] = [];
+
+  for (const rowEl of root.querySelectorAll<HTMLElement>("[data-tv-row]")) {
+    if (excludeRoot?.contains(rowEl)) continue;
+    if (!isVisible(rowEl)) continue;
+    const items = getFocusableElements(rowEl);
+    if (items.length === 0) continue;
+    rows.push({
+      kind: rowEl.dataset.tvRow === "rail" ? "rail" : "group",
+      container: rowEl,
+      top: rowEl.getBoundingClientRect().top,
+      items,
+    });
+  }
+
+  const ungrouped = getFocusableElements(root)
+    .filter((el) => !excludeRoot?.contains(el) && !el.closest("[data-tv-row]"))
+    .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+    .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
+
+  let clusterTop = 0;
+  let cluster: Array<{ el: HTMLElement; rect: DOMRect }> = [];
+  const flushCluster = () => {
+    if (cluster.length === 0) return;
+    cluster.sort((a, b) => a.rect.left - b.rect.left);
+    rows.push({
+      kind: "group",
+      top: clusterTop,
+      items: cluster.map((entry) => entry.el),
+    });
+    cluster = [];
+  };
+
+  for (const entry of ungrouped) {
+    if (cluster.length === 0) {
+      clusterTop = entry.rect.top;
+      cluster.push(entry);
+    } else if (Math.abs(entry.rect.top - clusterTop) <= 28) {
+      cluster.push(entry);
+    } else {
+      flushCluster();
+      clusterTop = entry.rect.top;
+      cluster.push(entry);
+    }
+  }
+  flushCluster();
+
+  rows.sort((a, b) => a.top - b.top);
+  return rows;
+}
+
+function findFirstPrimaryItem(rows: LogicalRow[]): HTMLElement | null {
+  const nonTopbar = rows.find((row) => row.container?.dataset.tvRow !== "topbar");
+  return nonTopbar?.items[0] ?? rows[0]?.items[0] ?? null;
+}
+
+function findItemInRows(
+  rows: LogicalRow[],
+  target: HTMLElement | null,
+): { rowIdx: number; itemIdx: number } | null {
+  if (!target) return null;
+  for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+    const itemIdx = rows[rowIdx].items.indexOf(target);
+    if (itemIdx !== -1) {
+      return { rowIdx, itemIdx };
+    }
+  }
+  return null;
+}
+
+function pickRowEntry(targetRow: LogicalRow, active: HTMLElement): HTMLElement {
+  if (targetRow.kind === "rail") {
+    const remembered = targetRow.container ? rowMemory.get(targetRow.container) : undefined;
+    if (remembered && targetRow.items.includes(remembered)) {
+      return remembered;
+    }
+    return (
+      targetRow.items.find((el) => el.getBoundingClientRect().left >= 0) ?? targetRow.items[0]
+    );
+  }
+
+  const activeRect = active.getBoundingClientRect();
+  const activeCx = activeRect.left + activeRect.width / 2;
+  let best = targetRow.items[0];
+  let bestDist = Infinity;
+  for (const item of targetRow.items) {
+    const r = item.getBoundingClientRect();
+    const dist = Math.abs(r.left + r.width / 2 - activeCx);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = item;
+    }
+  }
   return best;
+}
+
+function moveWithinRows(
+  rows: LogicalRow[],
+  pos: { rowIdx: number; itemIdx: number },
+  active: HTMLElement,
+  dir: Direction,
+  rememberContent: boolean,
+): boolean {
+  const curRow = rows[pos.rowIdx];
+  const options = rememberContent ? { rememberContent: true } : undefined;
+  if (dir === "right") {
+    if (pos.itemIdx + 1 < curRow.items.length) {
+      focusElement(curRow.items[pos.itemIdx + 1], options);
+    }
+    return true;
+  }
+  if (dir === "left") {
+    if (pos.itemIdx - 1 >= 0) {
+      focusElement(curRow.items[pos.itemIdx - 1], options);
+      return true;
+    }
+    return false;
+  }
+  const nextRowIdx = dir === "down" ? pos.rowIdx + 1 : pos.rowIdx - 1;
+  if (nextRowIdx >= 0 && nextRowIdx < rows.length) {
+    focusElement(pickRowEntry(rows[nextRowIdx], active), options);
+  }
+  return true;
+}
+
+function stepDirection(dir: Direction, isRepeat: boolean): void {
+  document.documentElement.dataset.tvNav = "true";
+  if (uiStore.get().player) return;
+
+  const now = Date.now();
+  if (isRepeat && now - lastStepAt < 90) return;
+  lastStepAt = now;
+
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (active?.closest("input, textarea, select") && (dir === "left" || dir === "right")) {
+    return;
+  }
+
+  // Zone 1: Active modal/dialog (traps navigation, never escapes to sidebar)
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+    isVisible,
+  );
+  if (dialogs.length > 0) {
+    const dialog = dialogs[dialogs.length - 1];
+    const rows = buildRows(dialog);
+    if (rows.length === 0) return;
+
+    const pos = active && dialog.contains(active) ? findItemInRows(rows, active) : null;
+    if (!pos || !active) {
+      focusElement(rows[0].items[0]);
+      return;
+    }
+
+    moveWithinRows(rows, pos, active, dir, false);
+    return;
+  }
+
+  // Zone 2: Sidebar
+  const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
+  if (sidebar && isVisible(sidebar) && active && sidebar.contains(active)) {
+    if (dir === "left") return;
+    if (dir === "right") {
+      if (lastContentFocus && isVisible(lastContentFocus) && !sidebar.contains(lastContentFocus)) {
+        focusElement(lastContentFocus, { rememberContent: true });
+      } else {
+        const contentRows = buildRows(document, sidebar);
+        const first = contentRows[0]?.items[0];
+        if (first) {
+          focusElement(first, { rememberContent: true });
+        }
+      }
+      return;
+    }
+
+    const sideItems = getFocusableElements(sidebar);
+    const idx = sideItems.indexOf(active);
+    if (idx === -1) {
+      if (sideItems[0]) focusElement(sideItems[0]);
+      return;
+    }
+    const nextIdx = dir === "down" ? idx + 1 : idx - 1;
+    if (nextIdx >= 0 && nextIdx < sideItems.length) {
+      focusElement(sideItems[nextIdx]);
+    }
+    return;
+  }
+
+  // Zone 3: Content Rows
+  const rows = buildRows(document, sidebar);
+  if (rows.length === 0) return;
+
+  const pos = findItemInRows(rows, active);
+  if (!pos || !active) {
+    if (lastContentFocus && findItemInRows(rows, lastContentFocus)) {
+      focusElement(lastContentFocus, { rememberContent: true });
+      return;
+    }
+    const primary = findFirstPrimaryItem(rows);
+    if (primary) {
+      focusElement(primary, { rememberContent: true });
+    }
+    return;
+  }
+
+  if (!moveWithinRows(rows, pos, active, dir, true) && sidebar && isVisible(sidebar)) {
+    lastContentFocus = active;
+    const currentNav = sidebar.querySelector<HTMLElement>('[aria-current="page"]');
+    const target =
+      (currentNav && isVisible(currentNav) ? currentNav : null) ??
+      getFocusableElements(sidebar)[0];
+    if (target) {
+      focusElement(target);
+    }
+  }
 }
 
 /**
@@ -154,10 +354,19 @@ function findNextElement(
  */
 export function useTvNavigation() {
   const route = useRoute();
+  const routeNameRef = useRef(route.name);
+  routeNameRef.current = route.name;
+
   const lastBackAtRef = useRef(0);
-  const lastNavAtRef = useRef(0);
+  const modalOpenRef = useRef(false);
+  const playerOpenRef = useRef(false);
 
   useEffect(() => {
+    window.__zenovaTvKey = (dir, repeatCount) => {
+      lastNativeDpadAt = Date.now();
+      stepDirection(dir, repeatCount > 0);
+    };
+
     const onPointerOrTouch = () => {
       delete document.documentElement.dataset.tvNav;
     };
@@ -184,7 +393,7 @@ export function useTvNavigation() {
         ui.closeDetails();
         return;
       }
-      if (route.name !== "home") {
+      if (routeNameRef.current !== "home") {
         navigate({ name: "home" });
         return;
       }
@@ -230,7 +439,7 @@ export function useTvNavigation() {
           ui.closeDetails();
           return;
         }
-        if (route.name !== "home") {
+        if (routeNameRef.current !== "home") {
           e.preventDefault();
           navigate({ name: "home" });
           return;
@@ -254,133 +463,18 @@ export function useTvNavigation() {
       const dir = getDirection(e);
       if (!dir) return;
 
-      const active = document.activeElement as HTMLElement | null;
+      if (Date.now() - lastNativeDpadAt < 400) {
+        e.preventDefault();
+        return;
+      }
+
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (active?.closest("input, textarea, select") && (dir === "left" || dir === "right")) {
         return;
       }
 
-      const scope = getActiveScope();
-      const candidates = getFocusableElements(scope);
-      if (candidates.length === 0) return;
-
       e.preventDefault();
-
-      const now = Date.now();
-      if (e.repeat && now - lastNavAtRef.current < 75) {
-        return;
-      }
-      const prevNavAt = lastNavAtRef.current;
-      lastNavAtRef.current = now;
-      const isRapid = e.repeat || now - prevNavAt < 180;
-
-      if (!active || !candidates.includes(active)) {
-        candidates[0].focus({ preventScroll: true });
-        candidates[0].scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
-        return;
-      }
-
-      const fixedCandidates: HTMLElement[] = [];
-      const contentCandidates: HTMLElement[] = [];
-      for (const candidate of candidates) {
-        if (isInsideFixedChrome(candidate, scope)) {
-          fixedCandidates.push(candidate);
-        } else {
-          contentCandidates.push(candidate);
-        }
-      }
-
-      const activeInFixed = isInsideFixedChrome(active, scope);
-      const activeRail = active.closest(".rail-track");
-      const cur = active.getBoundingClientRect();
-      let next: HTMLElement | null = null;
-
-      if (!activeInFixed) {
-        if (dir === "down") {
-          next = findNextElement(active, contentCandidates, "down", true)
-            ?? findNextElement(active, contentCandidates, "down", false);
-        } else if (dir === "up") {
-          next = findNextElement(active, contentCandidates, "up", true)
-            ?? findNextElement(active, contentCandidates, "up", false);
-          if (!next) {
-            const topChrome = fixedCandidates.filter(
-              (c) => c.getBoundingClientRect().bottom <= cur.top + 8,
-            );
-            next = findNextElement(active, topChrome, "up", false);
-          }
-        } else if (dir === "right") {
-          const pool = activeRail
-            ? contentCandidates.filter((c) => activeRail.contains(c))
-            : contentCandidates;
-          next = findNextElement(active, pool, "right", false);
-        } else if (dir === "left") {
-          const railPool = activeRail
-            ? contentCandidates.filter((c) => activeRail.contains(c))
-            : contentCandidates;
-          next = findNextElement(active, railPool, "left", false);
-          if (!next && activeRail) {
-            next = findNextElement(active, contentCandidates, "left", false);
-          }
-          if (!next) {
-            const leftChrome = fixedCandidates.filter(
-              (c) => c.getBoundingClientRect().right <= cur.left + 8,
-            );
-            next = findNextElement(active, leftChrome, "left", false);
-          }
-        }
-      } else {
-        const isSidebarItem = cur.left < 160 && Boolean(active.closest("aside, nav"));
-        if (dir === "up" || dir === "down") {
-          if (isSidebarItem) {
-            const cx = cur.left + cur.width / 2;
-            const colChrome = fixedCandidates.filter((c) => {
-              const r = c.getBoundingClientRect();
-              return Math.abs(r.left + r.width / 2 - cx) < 120;
-            });
-            next = findNextElement(active, colChrome, dir, false);
-          } else if (dir === "down") {
-            const belowContent = contentCandidates.filter(
-              (c) => c.getBoundingClientRect().top >= cur.bottom - 12,
-            );
-            next = findNextElement(active, belowContent, "down", true)
-              ?? findNextElement(active, contentCandidates, "down", false);
-          } else {
-            next = findNextElement(active, fixedCandidates, "up", false);
-          }
-        } else if (dir === "right" && isSidebarItem) {
-          const vh = window.innerHeight;
-          const visibleRight = contentCandidates.filter((c) => {
-            const r = c.getBoundingClientRect();
-            return r.left >= cur.right - 4 && r.top >= 0 && r.top < vh;
-          });
-          next = findNextElement(active, visibleRight, "right", false)
-            ?? findNextElement(active, contentCandidates, "right", false);
-        } else {
-          next = findNextElement(active, fixedCandidates, dir, false);
-          if (!next && dir === "right") {
-            next = findNextElement(active, contentCandidates, "right", false);
-          }
-        }
-      }
-
-      if (next) {
-        next.focus({ preventScroll: true });
-        if (dir === "left" || dir === "right") {
-          next.scrollIntoView({
-            block: "nearest",
-            inline: "center",
-            behavior: isRapid ? "auto" : "smooth",
-          });
-        } else {
-          const r = next.getBoundingClientRect();
-          if (r.top < 96 || r.bottom > window.innerHeight - 64) {
-            next.scrollIntoView({
-              block: isRapid ? "nearest" : "center",
-              inline: "nearest",
-              behavior: isRapid ? "auto" : "smooth",
-            });
-          }
-        }
-      }
+      stepDirection(dir, e.repeat);
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -388,10 +482,126 @@ export function useTvNavigation() {
     window.addEventListener("touchstart", onPointerOrTouch, { passive: true });
     window.addEventListener("zenova:android-back", handleAndroidBack);
     return () => {
+      delete window.__zenovaTvKey;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerOrTouch);
       window.removeEventListener("touchstart", onPointerOrTouch);
       window.removeEventListener("zenova:android-back", handleAndroidBack);
+    };
+  }, []);
+
+  useEffect(() => {
+    let raf = 0;
+
+    const isTvActive = () =>
+      isTvMode() || document.documentElement.dataset.tvNav === "true";
+
+    const focusDialogCta = () => {
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+        (d) => {
+          const st = getComputedStyle(d);
+          return d.isConnected && st.display !== "none" && st.visibility !== "hidden";
+        },
+      );
+      const dialog = dialogs[dialogs.length - 1];
+      if (!dialog) return;
+
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && dialog.contains(active) && isVisible(active)) {
+        return;
+      }
+
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => isElementRenderable(el, false),
+      );
+
+      const firstCta =
+        focusables.find((el) => el.getAttribute("aria-label") !== "Cerrar") ?? focusables[0];
+      if (firstCta) {
+        focusElement(firstCta);
+      }
+    };
+
+    const focusPrimaryContent = () => {
+      const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
+      const rows = buildRows(document, sidebar);
+      const first = findFirstPrimaryItem(rows);
+      if (first) {
+        focusElement(first, { rememberContent: true });
+      }
+    };
+
+    const restoreContentFocus = () => {
+      const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
+      if (
+        lastContentFocus &&
+        isVisible(lastContentFocus) &&
+        (!sidebar || !sidebar.contains(lastContentFocus))
+      ) {
+        focusElement(lastContentFocus, { rememberContent: true });
+        return;
+      }
+      focusPrimaryContent();
+    };
+
+    const schedule = (fn: () => void) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (isTvActive()) fn();
+      });
+    };
+
+    const syncFromUi = () => {
+      const s = uiStore.get();
+      const hasModal = Boolean(s.details || s.pinRequest || s.accountModal || s.profileEditor);
+      const hasPlayer = Boolean(s.player);
+
+      const modalOpened = hasModal && !modalOpenRef.current;
+      const modalClosed = !hasModal && modalOpenRef.current;
+      const playerClosed = !hasPlayer && playerOpenRef.current;
+
+      modalOpenRef.current = hasModal;
+      playerOpenRef.current = hasPlayer;
+
+      if (hasPlayer) return;
+
+      if (modalOpened || (playerClosed && hasModal)) {
+        schedule(focusDialogCta);
+      } else if (modalClosed || playerClosed) {
+        schedule(restoreContentFocus);
+      }
+    };
+
+    const initial = uiStore.get();
+    const hasModal = Boolean(
+      initial.details || initial.pinRequest || initial.accountModal || initial.profileEditor,
+    );
+    const hasPlayer = Boolean(initial.player);
+    modalOpenRef.current = hasModal;
+    playerOpenRef.current = hasPlayer;
+
+    if (!hasPlayer) {
+      if (hasModal) {
+        schedule(focusDialogCta);
+      } else {
+        schedule(() => {
+          const active = document.activeElement;
+          if (
+            !active ||
+            active === document.body ||
+            !(active instanceof HTMLElement) ||
+            !isVisible(active)
+          ) {
+            focusPrimaryContent();
+          }
+        });
+      }
+    }
+
+    const unsubscribe = uiStore.subscribe(syncFromUi);
+    return () => {
+      cancelAnimationFrame(raf);
+      unsubscribe();
     };
   }, [route.name]);
 }
