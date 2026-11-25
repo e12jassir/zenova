@@ -12,23 +12,23 @@ import {
 } from '@vidstack/react';
 import { defaultLayoutIcons, DefaultVideoLayout } from '@vidstack/react/player/layouts/default';
 import Hls from 'hls.js';
-import { ArrowLeft, Languages, SkipForward, Sparkles } from 'lucide-react';
+import { ArrowLeft, Film, Layers, ListVideo, RefreshCw, SkipForward, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ResolvedStreamSubtitle } from '../lib/native-stream';
 
-export interface NativePlayerSubtitle {
-  url: string;
-  label: string;
-  lang: string;
-  default?: boolean;
-}
+export type NativePlayerSubtitle = ResolvedStreamSubtitle;
 
 export interface NativePlayerProps {
   /** Enlace directo al stream HLS (.m3u8) o MP4 */
   streamUrl: string;
   /** Formato del stream resuelto */
   kind?: 'hls' | 'mp4';
-  /** Etiqueta del proveedor para mostrar en la barra superior */
+  /** Etiqueta del proveedor o addon para mostrar en la barra superior */
   providerLabel?: string;
+  /** Insignia opcional de calidad o idioma (ej. "4K · Latino") */
+  qualityBadge?: string;
+  /** Cantidad de fuentes reproducibles disponibles */
+  sourcesCount?: number;
   /** Tiempo inicial en segundos para reanudar reproducción */
   initialTime?: number;
   /** Callback para persistir progreso real de reproducción */
@@ -41,10 +41,18 @@ export interface NativePlayerProps {
   backdrop?: string;
   /** Texto descriptivo del episodio (ej. "T1:E3 · El Comienzo") */
   episodeText?: string;
+  /** Abre el cajón de fuentes disponibles */
+  onOpenSources?: () => void;
+  /** Rota a la siguiente fuente disponible */
+  onNextSource?: () => void;
+  /** Abre el cajón de episodios */
+  onOpenEpisodes?: () => void;
+  /** Cambia al modo tráiler */
+  onSwitchToTrailer?: () => void;
   /** Callback para avanzar al siguiente episodio */
   onNextEpisode?: () => void;
-  /** Callback opcional para cambiar a servidores web alternativos */
-  onSwitchToIframe?: () => void;
+  /** Callback cuando el stream falla al cargar o reproducir */
+  onPlaybackError?: () => void;
   /** Callback para cerrar el reproductor */
   onClose: () => void;
 }
@@ -57,14 +65,20 @@ export function NativePlayer({
   streamUrl,
   kind,
   providerLabel,
+  qualityBadge,
+  sourcesCount,
   initialTime,
   onProgress,
   subtitles,
   title,
   backdrop,
   episodeText,
+  onOpenSources,
+  onNextSource,
+  onOpenEpisodes,
+  onSwitchToTrailer,
   onNextEpisode,
-  onSwitchToIframe,
+  onPlaybackError,
   onClose,
 }: NativePlayerProps) {
   const playerRef = useRef<MediaPlayerInstance>(null);
@@ -173,6 +187,11 @@ export function NativePlayer({
     const onKeyDown = (e: KeyboardEvent) => {
       showChrome();
 
+      // Si hay un cajón lateral (episodios / fuentes) abierto, dejamos que gestione su navegación y cierre
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+
       const kc = (e as unknown as { keyCode?: number }).keyCode ?? e.which;
 
       // Botón Atrás en Smart TVs: Tizen 10009, webOS 461, Android 4, Escape 27, BrowserBack, GoBack
@@ -191,20 +210,6 @@ export function NativePlayer({
         return;
       }
 
-      // Tecla F: Alternar pantalla completa
-      if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        const player = playerRef.current;
-        if (player) {
-          if (player.state.fullscreen || Boolean(document.fullscreenElement)) {
-            void player.exitFullscreen();
-          } else {
-            void player.enterFullscreen();
-          }
-        }
-        return;
-      }
-
       // Evitar interceptar si el usuario está interactuando con un input de texto
       if (
         e.target instanceof HTMLInputElement ||
@@ -213,7 +218,7 @@ export function NativePlayer({
         return;
       }
 
-      // Permitir navegación D-pad dentro de la barra superior (Volver / Servidores Web / Siguiente)
+      // Permitir navegación D-pad dentro de la barra superior
       const activeEl = document.activeElement;
       if (
         activeEl &&
@@ -283,7 +288,6 @@ export function NativePlayer({
         } else {
           void player.pause();
         }
-        return;
       }
     };
 
@@ -293,10 +297,12 @@ export function NativePlayer({
     };
   }, [handleClose, showChrome]);
 
+  const count = sourcesCount ?? 0;
+
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black select-none overflow-hidden"
+      className="relative size-full flex items-center justify-center bg-black select-none overflow-hidden"
       onMouseMove={showChrome}
       onTouchStart={showChrome}
     >
@@ -325,9 +331,7 @@ export function NativePlayer({
         onProviderChange={handleProviderChange}
         onLoadedMetadata={tryInitialSeek}
         onCanPlay={tryInitialSeek}
-        onError={() => {
-          onSwitchToIframe?.();
-        }}
+        onError={() => onPlaybackError?.()}
         onTimeUpdate={(detail) => {
           const player = playerRef.current;
           const t = detail.currentTime;
@@ -361,7 +365,7 @@ export function NativePlayer({
               label={sub.label}
               lang={sub.lang}
               default={sub.default}
-              type={sub.url.endsWith('.srt') ? 'srt' : 'vtt'}
+              type={sub.url.toLowerCase().split('?')[0].endsWith('.srt') ? 'srt' : 'vtt'}
             />
           ))}
         </MediaProvider>
@@ -372,13 +376,13 @@ export function NativePlayer({
         {/* Top Bar Cinematográfico estilo Zenova (vidrio esmerilado, desenfoque y minimalismo) */}
         <div
           ref={headerRef}
-          className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-black/95 via-black/60 to-transparent px-4 pt-4 pb-12 sm:px-8 sm:pt-6 transition-all duration-300 ease-out ${
+          className={`absolute inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-4 bg-gradient-to-b from-black/95 via-black/60 to-transparent px-4 pt-4 pb-12 sm:px-8 sm:pt-6 transition-all duration-300 ease-out ${
             isVisible
               ? 'opacity-100 translate-y-0 pointer-events-auto'
               : 'opacity-0 -translate-y-2 pointer-events-none'
           }`}
         >
-          {/* Lado izquierdo: Botón volver + Título + Badge + Episodio */}
+          {/* Lado izquierdo: Botón volver + Título + Badges + Episodio */}
           <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
             <button
               type="button"
@@ -398,6 +402,11 @@ export function NativePlayer({
                   <Sparkles className="size-3" />
                   {providerLabel ?? (kind === 'mp4' ? 'Directo · MP4' : 'Directo · HLS')}
                 </span>
+                {qualityBadge && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+                    {qualityBadge}
+                  </span>
+                )}
               </div>
               {episodeText && (
                 <p className="truncate text-xs font-medium text-white/75 sm:text-sm drop-shadow mt-0.5">
@@ -407,18 +416,62 @@ export function NativePlayer({
             </div>
           </div>
 
-          {/* Lado derecho: Botones de servidores web y Siguiente Episodio */}
-          <div className="flex items-center gap-2">
-            {onSwitchToIframe && (
+          {/* Lado derecho: Fuentes, Sig. fuente, Episodios, Tráiler y Siguiente */}
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenSources && (
               <button
                 type="button"
-                onClick={onSwitchToIframe}
-                aria-label="Servidores web alternativos"
-                title="Cambiar a servidores web (iframe)"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/90 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                onClick={onOpenSources}
+                aria-label="Fuentes disponibles"
+                title="Fuentes disponibles (A)"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
               >
-                <Languages className="size-4 text-accent" />
-                <span className="hidden sm:inline">Servidores Web</span>
+                <Layers className="size-4 text-accent" />
+                <span>Fuentes</span>
+                {count > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-accent/25 px-1.5 py-0.5 text-[10px] font-extrabold text-accent">
+                    {count}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {onNextSource && count > 1 && (
+              <button
+                type="button"
+                onClick={onNextSource}
+                aria-label="Cambiar fuente (S)"
+                title="Cambiar fuente (S)"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+              >
+                <RefreshCw className="size-4 text-accent" />
+                <span className="hidden sm:inline">Sig. fuente</span>
+              </button>
+            )}
+
+            {onOpenEpisodes && (
+              <button
+                type="button"
+                onClick={onOpenEpisodes}
+                aria-label="Episodios"
+                title="Episodios (E)"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+              >
+                <ListVideo className="size-4" />
+                <span className="hidden sm:inline">Episodios</span>
+              </button>
+            )}
+
+            {onSwitchToTrailer && (
+              <button
+                type="button"
+                onClick={onSwitchToTrailer}
+                aria-label="Ver tráiler"
+                title="Ver tráiler"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+              >
+                <Film className="size-4" />
+                <span className="hidden sm:inline">Tráiler</span>
               </button>
             )}
 

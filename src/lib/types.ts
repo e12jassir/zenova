@@ -76,6 +76,34 @@ export interface JellyfinConfig {
   userId?: string;
 }
 
+export interface StremioAddonConfig {
+  id: string;
+  name: string;
+  manifestUrl: string;
+  description?: string;
+  logo?: string;
+  version?: string;
+  enabled: boolean;
+  addedAt: number;
+}
+
+export type LocalEngineKind = "none" | "stremio-service" | "torrserver";
+
+export interface LocalEngineConfig {
+  kind: LocalEngineKind;
+  url: string;
+}
+
+export type PreferredQuality = "4k" | "1080p" | "720p" | "auto";
+export type PreferredAudio = "latino" | "castellano" | "original" | "any";
+
+export interface PlaybackPreferences {
+  quality: PreferredQuality;
+  audio: PreferredAudio;
+  excludeCam: boolean;
+  autoPick: boolean;
+}
+
 export interface ProfileSettings {
   autoplayPreviews: boolean;
   previewSound: boolean;
@@ -84,9 +112,12 @@ export interface ProfileSettings {
   reduceMotion: boolean;
   subtitles: "off" | "es" | "en";
   playbackRate: number;
-  preferredProvider: string;
   theme: import("./themes").ThemeId;
   jellyfin?: JellyfinConfig;
+  addons: StremioAddonConfig[];
+  localEngine: LocalEngineConfig;
+  playbackPrefs: PlaybackPreferences;
+  streamProxyUrl?: string;
 }
 
 export interface ProfileData {

@@ -1,8 +1,10 @@
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { defaultProviderManager } from "../core/providers/provider.manager";
+import type { PlayableStreamCandidate } from "../core/addons/types";
 import { useBodyLock, useMeta } from "../lib/hooks";
+import { useHybridStreams } from "../lib/native-stream";
+import { navigate } from "../lib/router";
 import { actions, getProfileData, useProfileData } from "../lib/store";
 import type { Episode, EpisodePointer, MediaItem, PlayerMode } from "../lib/types";
 import { ui, useUi } from "../lib/ui";
@@ -22,7 +24,7 @@ class PlayerErrorBoundary extends Component<{ onClose: () => void; children: Rea
       <div className="fixed inset-0 z-[90] flex flex-col items-center justify-center gap-4 bg-black p-6 text-center">
         <AlertTriangle className="size-10 text-accent" />
         <h2 className="text-lg font-bold text-fg">Hubo un problema cargando el reproductor</h2>
-        <p className="max-w-md text-sm text-muted">Puedes reintentar o cerrar para elegir otro título o servidor.</p>
+        <p className="max-w-md text-sm text-muted">Puedes reintentar o cerrar para elegir otro título o fuente.</p>
         <div className="flex items-center gap-3">
           <button type="button" onClick={() => this.setState({ hasError: false })} className="rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105">
             Reintentar
@@ -77,24 +79,34 @@ function PlayerView({
     return i >= 0 ? episodes[i + 1] : undefined;
   }, [episodes, episode]);
 
+  const streams = useHybridStreams(item, episode, mode === "stream");
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [failedSourceIds, setFailedSourceIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedSourceId(null);
+    setFailedSourceIds([]);
+  }, [item.id, episode?.season, episode?.episode]);
+
+  const failedSet = useMemo(() => new Set(failedSourceIds), [failedSourceIds]);
+
+  const activeSource = useMemo<PlayableStreamCandidate | null>(() => {
+    const playable = streams.playableCandidates;
+    if (selectedSourceId) {
+      const match = playable.find((c) => c.id === selectedSourceId && !failedSet.has(c.id));
+      if (match) return match;
+    }
+    if (settings.playbackPrefs.autoPick) {
+      return playable.find((c) => !failedSet.has(c.id)) ?? null;
+    }
+    return null;
+  }, [streams.playableCandidates, selectedSourceId, failedSet, settings.playbackPrefs.autoPick]);
+
   const root = useRef<HTMLDivElement>(null);
   const idle = useRef<number | undefined>(undefined);
   const [fullscreen, setFullscreen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [chrome, setChrome] = useState(true);
-  const [compatMode, setCompatMode] = useState(false);
-  const [providerId, setProviderId] = useState<string>(() => {
-    try {
-      return defaultProviderManager.resolvePlayback(settings.preferredProvider, {
-        imdbId: item.id,
-        type: item.type,
-        season: episode?.season,
-        episode: episode?.episode,
-      }).providerId;
-    } catch {
-      return defaultProviderManager.getDefault()?.id ?? "playlatin";
-    }
-  });
 
   const showChrome = useCallback(() => {
     setChrome(true);
@@ -122,28 +134,95 @@ function PlayerView({
     ui.closePlayer();
   }, []);
 
-  const switchProvider = useCallback((nextId: string) => {
-    setProviderId(nextId);
-    actions.updateSettings({ preferredProvider: nextId });
+  const openSettings = useCallback(() => {
+    close();
+    navigate({ name: "settings" });
+  }, [close]);
+
+  const handleSelectSource = useCallback((sourceId: string) => {
+    setFailedSourceIds((prev) => prev.filter((id) => id !== sourceId));
+    setSelectedSourceId(sourceId);
     setPanel(null);
-    const p = defaultProviderManager.get(nextId);
-    if (p) ui.toast(`${p.shortName}: ${p.audioHint}`, "accent");
   }, []);
 
-  const rotateNextProvider = useCallback(() => {
-    switchProvider(defaultProviderManager.getNextProviderId(providerId));
-  }, [providerId, switchProvider]);
+  const handleNextSource = useCallback(() => {
+    const playable = streams.playableCandidates;
+    if (playable.length === 0) return;
+
+    const currentId = activeSource?.id ?? selectedSourceId;
+    const startIdx = currentId ? playable.findIndex((c) => c.id === currentId) : -1;
+
+    let next: PlayableStreamCandidate | undefined;
+    for (let offset = 1; offset <= playable.length; offset++) {
+      const candidate = playable[(startIdx + offset + playable.length) % playable.length];
+      if (!failedSet.has(candidate.id)) {
+        next = candidate;
+        break;
+      }
+    }
+
+    if (!next) {
+      next = playable[(startIdx + 1 + playable.length) % playable.length];
+      setFailedSourceIds((prev) => prev.filter((id) => id !== next!.id));
+    }
+
+    setSelectedSourceId(next.id);
+    setPanel(null);
+    ui.toast(`Fuente: ${next.addonName} · ${next.label}`, "accent");
+  }, [streams.playableCandidates, activeSource?.id, selectedSourceId, failedSet]);
+
+  const handleSourceError = useCallback(
+    (sourceId: string) => {
+      const nextFailed = new Set(failedSourceIds);
+      nextFailed.add(sourceId);
+      setFailedSourceIds((prev) => (prev.includes(sourceId) ? prev : [...prev, sourceId]));
+
+      const playable = streams.playableCandidates;
+      const startIdx = playable.findIndex((c) => c.id === sourceId);
+      let next: PlayableStreamCandidate | undefined;
+
+      for (let offset = 1; offset <= playable.length; offset++) {
+        const idx = ((startIdx >= 0 ? startIdx : -1) + offset + playable.length) % playable.length;
+        const candidate = playable[idx];
+        if (!nextFailed.has(candidate.id)) {
+          next = candidate;
+          break;
+        }
+      }
+
+      if (next) {
+        setSelectedSourceId(next.id);
+        ui.toast(`Fuente falló — probando ${next.addonName}`, "accent");
+      } else {
+        setSelectedSourceId(null);
+        ui.toast("La fuente falló y no quedan alternativas reproducibles");
+      }
+    },
+    [failedSourceIds, streams.playableCandidates],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
       showChrome();
       const kc = (e as unknown as { keyCode: number }).keyCode;
       if (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack" || kc === 10009 || kc === 461) {
         if (panel) setPanel(null);
         else if (!document.fullscreenElement) close();
-      } else if (e.key === "f" || e.key === "F") toggleFullscreen();
-      else if (e.key === "s" || e.key === "S") rotateNextProvider();
-      else if ((e.key === "e" || e.key === "E") && episodes.length > 0) {
+      } else if (e.key === "f" || e.key === "F") {
+        toggleFullscreen();
+      } else if (
+        (e.key === "s" || e.key === "S") &&
+        mode === "stream" &&
+        streams.playableCandidates.length > 1
+      ) {
+        handleNextSource();
+      } else if ((e.key === "e" || e.key === "E") && episodes.length > 0) {
         setPanel((p) => (p === "episodes" ? null : "episodes"));
       } else if (e.key === "a" || e.key === "A" || e.key === "o" || e.key === "O") {
         setPanel((p) => (p === "servers" ? null : "servers"));
@@ -151,7 +230,16 @@ function PlayerView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [panel, close, toggleFullscreen, showChrome, episodes.length, rotateNextProvider]);
+  }, [
+    panel,
+    close,
+    toggleFullscreen,
+    showChrome,
+    episodes.length,
+    mode,
+    streams.playableCandidates.length,
+    handleNextSource,
+  ]);
 
   const goToEpisode = useCallback(
     (ep: Episode | EpisodePointer) => {
@@ -165,10 +253,19 @@ function PlayerView({
     [episode, item],
   );
 
-  const toggleCompat = useCallback(() => setCompatMode((v) => !v), []);
   const shared = {
-    item, episode, currentEp, nextEp, episodesCount: episodes.length,
-    chrome, panel, setPanel, fullscreen, toggleFullscreen, onClose: close, showChrome,
+    item,
+    episode,
+    currentEp,
+    nextEp,
+    episodesCount: episodes.length,
+    chrome,
+    panel,
+    setPanel,
+    fullscreen,
+    toggleFullscreen,
+    onClose: close,
+    showChrome,
   };
 
   return (
@@ -183,26 +280,50 @@ function PlayerView({
     >
       {mode === "stream" ? (
         <StreamEngine
-          {...shared}
-          providerId={providerId}
-          compatMode={compatMode}
-          onToggleCompatMode={toggleCompat}
-          onRotateProvider={rotateNextProvider}
-          onSwitchMode={() => { setPanel(null); setMode("trailer"); }}
+          item={item}
+          episode={episode}
+          currentEp={currentEp}
+          nextEp={nextEp}
+          episodesCount={episodes.length}
+          streams={streams}
+          activeSource={activeSource}
+          failedSourceIds={failedSourceIds}
+          onSelectSource={handleSelectSource}
+          onNextSource={handleNextSource}
+          onSourceError={handleSourceError}
+          onOpenSettings={openSettings}
+          onSwitchMode={() => {
+            setPanel(null);
+            setMode("trailer");
+          }}
           onNextEpisode={nextEp ? () => goToEpisode(nextEp) : undefined}
+          onClose={close}
+          setPanel={setPanel}
         />
       ) : (
         <TrailerEngine
           {...shared}
-          onSwitchMode={() => { setPanel(null); setMode("stream"); }}
+          onSwitchMode={() => {
+            setPanel(null);
+            setMode("stream");
+          }}
           onGoToEpisode={goToEpisode}
         />
       )}
       <PlayerDrawers
-        panel={panel} setPanel={setPanel} item={item} episodes={episodes} episode={episode}
-        watchedEpisodes={watchedEpisodes} providerId={providerId} compatMode={compatMode}
-        onToggleCompatMode={toggleCompat} onGoToEpisode={goToEpisode}
-        onSwitchProvider={switchProvider} onRotateProvider={rotateNextProvider}
+        panel={panel}
+        setPanel={setPanel}
+        item={item}
+        episodes={episodes}
+        episode={episode}
+        watchedEpisodes={watchedEpisodes}
+        streams={streams}
+        activeSourceId={activeSource?.id ?? null}
+        failedSourceIds={failedSourceIds}
+        onGoToEpisode={goToEpisode}
+        onSelectSource={handleSelectSource}
+        onNextSource={handleNextSource}
+        onOpenSettings={openSettings}
       />
     </motion.div>
   );

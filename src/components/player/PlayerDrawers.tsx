@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Languages, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Check, Layers, RefreshCw, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
-import { defaultProviderManager } from "../../core/providers/provider.manager";
 import { cx } from "../../lib/format";
+import type { HybridStreamsState } from "../../lib/native-stream";
 import { episodeKey, type Episode, type EpisodePointer, type MediaItem } from "../../lib/types";
 import { SmartImage } from "../SmartImage";
 import type { Panel } from "./PlayerControls";
@@ -14,12 +14,13 @@ export interface PlayerDrawersProps {
   episodes: Episode[];
   episode?: EpisodePointer;
   watchedEpisodes: Record<string, true>;
-  providerId: string;
-  compatMode: boolean;
-  onToggleCompatMode: () => void;
+  streams: HybridStreamsState;
+  activeSourceId: string | null;
+  failedSourceIds: string[];
   onGoToEpisode: (ep: Episode | EpisodePointer) => void;
-  onSwitchProvider: (id: string) => void;
-  onRotateProvider: () => void;
+  onSelectSource: (sourceId: string) => void;
+  onNextSource: () => void;
+  onOpenSettings: () => void;
 }
 
 export function PlayerDrawers({
@@ -29,18 +30,19 @@ export function PlayerDrawers({
   episodes,
   episode,
   watchedEpisodes,
-  providerId,
-  compatMode,
-  onToggleCompatMode,
+  streams,
+  activeSourceId,
+  failedSourceIds,
   onGoToEpisode,
-  onSwitchProvider,
-  onRotateProvider,
+  onSelectSource,
+  onNextSource,
+  onOpenSettings,
 }: PlayerDrawersProps) {
-  const providers = useMemo(() => defaultProviderManager.getAll(), []);
   const drawerRef = useRef<HTMLElement>(null);
   const isDrawerOpen = panel === "episodes" || panel === "servers";
+  const failedSet = useMemo(() => new Set(failedSourceIds), [failedSourceIds]);
 
-  // Focus first interactive button when episodes/servers drawer opens
+  // Focus first interactive button when episodes/sources drawer opens
   useEffect(() => {
     if (!isDrawerOpen) return;
     const raf = window.requestAnimationFrame(() => {
@@ -165,14 +167,14 @@ export function PlayerDrawers({
         )}
       </AnimatePresence>
 
-      {/* Shared Audio & Options Drawer (TV & Sofa Friendly) */}
+      {/* Sources Drawer (Smart Auto-Pick) */}
       <AnimatePresence>
         {panel === "servers" && (
           <motion.aside
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Audio y Opciones"
+            aria-label="Fuentes disponibles"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
@@ -183,11 +185,18 @@ export function PlayerDrawers({
             <div className="flex items-center justify-between border-b border-line px-6 py-5">
               <div className="flex items-center gap-3">
                 <span className="flex size-10 items-center justify-center rounded-2xl bg-accent/20 text-accent">
-                  <Languages className="size-5" />
+                  <Layers className="size-5" />
                 </span>
                 <div>
-                  <h3 className="text-lg font-bold text-fg">Audio y Opciones</h3>
-                  <p className="text-xs text-muted">Elige tu idioma preferido o cambia de fuente</p>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-fg">Fuentes disponibles</h3>
+                    <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-accent uppercase">
+                      Smart Auto-Pick
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {streams.playableCandidates.length} reproducibles · {streams.candidates.length} totales
+                  </p>
                 </div>
               </div>
               <button
@@ -200,160 +209,123 @@ export function PlayerDrawers({
               </button>
             </div>
 
-            <div className="flex-1 space-y-6 overflow-y-auto p-5">
-              {/* Modo compatible para móviles/dispositivos estrictos */}
-              <button
-                type="button"
-                onClick={onToggleCompatMode}
-                className={cx(
-                  "flex w-full items-center justify-between gap-4 rounded-2xl border p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-accent",
-                  compatMode
-                    ? "border-accent/40 bg-accent/15 text-fg"
-                    : "border-white/10 bg-white/[0.04] text-muted hover:bg-white/[0.08] hover:text-fg",
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className={cx("size-5 shrink-0", compatMode ? "text-accent" : "text-muted")} />
-                  <div>
-                    <div className="text-sm font-bold text-fg">
-                      Modo compatible {compatMode ? "(Activo)" : ""}
-                    </div>
-                    <div className="text-xs text-muted">
-                      Actívalo si en tu celular o navegador el video no arranca.
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={cx(
-                    "rounded-full px-2.5 py-1 text-[11px] font-bold",
-                    compatMode ? "bg-accent text-ink" : "bg-white/10 text-muted",
-                  )}
-                >
-                  {compatMode ? "ON" : "OFF"}
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold tracking-wider text-dim uppercase">
+                  Candidatos ordenados
                 </span>
-              </button>
-
-              {/* Presets de 1 Clic para TV */}
-              <div>
-                <span className="mb-3 block text-xs font-bold tracking-wider text-dim uppercase">
-                  Acceso Rápido por Idioma
-                </span>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {streams.playableCandidates.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => onSwitchProvider("playlatin")}
-                    className={cx(
-                      "flex items-center gap-3 rounded-2xl p-4 text-left transition hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-accent",
-                      providerId === "playlatin"
-                        ? "bg-accent/20 text-accent ring-1 ring-accent"
-                        : "bg-white/[0.05] text-fg hover:bg-white/10",
-                    )}
-                  >
-                    <span className="text-3xl">🇲🇽</span>
-                    <div>
-                      <div className="text-sm font-bold">Español Latino</div>
-                      <div className="text-xs text-muted">Doblaje latino y selector</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onSwitchProvider("vidsrc_to")}
-                    className={cx(
-                      "flex items-center gap-3 rounded-2xl p-4 text-left transition hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-accent",
-                      providerId === "vidsrc_to"
-                        ? "bg-accent/20 text-accent ring-1 ring-accent"
-                        : "bg-white/[0.05] text-fg hover:bg-white/10",
-                    )}
-                  >
-                    <span className="text-3xl">🌐</span>
-                    <div>
-                      <div className="text-sm font-bold">Ultra HD Multi-Audio</div>
-                      <div className="text-xs text-muted">Carga rápida y subtítulos</div>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Lista completa de opciones numeradas */}
-              <div>
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-xs font-bold tracking-wider text-dim uppercase">
-                    Opciones de Reproducción (Por si una falla)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onRotateProvider}
+                    onClick={onNextSource}
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-accent hover:underline focus:outline-none focus:ring-2 focus:ring-accent"
                   >
-                    <RefreshCw className="size-3.5" /> Rotar opción (Tecla S)
+                    <RefreshCw className="size-3.5" /> Siguiente fuente (Tecla S)
                   </button>
-                </div>
+                )}
+              </div>
 
+              {streams.candidates.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
+                  <p className="text-sm font-semibold text-fg">
+                    No se encontraron fuentes para este título
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    Verifica tus addons de Stremio o tu servidor Jellyfin en Ajustes.
+                  </p>
+                </div>
+              ) : (
                 <div className="space-y-2">
-                  {providers.map((p, idx) => {
-                    const active = p.id === providerId;
-                    const circuit = defaultProviderManager.getCircuitState(p.id);
+                  {streams.candidates.map((cand, idx) => {
+                    const playable = cand.streamUrl !== null;
+                    const active = playable && cand.id === activeSourceId;
+                    const failed = failedSet.has(cand.id);
+
                     return (
                       <button
-                        key={p.id}
+                        key={cand.id}
                         type="button"
-                        onClick={() => onSwitchProvider(p.id)}
+                        disabled={!playable}
+                        onClick={() => onSelectSource(cand.id)}
                         className={cx(
-                          "group/opt flex w-full items-center justify-between rounded-2xl p-4 text-left transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-accent",
-                          active
-                            ? "bg-white/12 text-fg refract ring-1 ring-white/20"
-                            : "bg-white/[0.03] text-muted",
+                          "group/opt flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-accent",
+                          !playable
+                            ? "cursor-not-allowed border border-white/5 bg-white/[0.02] opacity-60"
+                            : active
+                              ? "bg-white/12 text-fg ring-1 ring-accent/50 refract"
+                              : "bg-white/[0.04] text-muted hover:bg-white/10 hover:text-fg",
                         )}
                       >
-                        <div className="flex items-center gap-3.5">
+                        <div className="flex min-w-0 items-center gap-3.5">
                           <span
                             className={cx(
-                              "flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-black",
+                              "flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-black",
                               active
                                 ? "bg-accent text-accent-ink"
                                 : "bg-white/10 text-dim group-hover/opt:text-fg",
                             )}
                           >
-                            {idx + 1}
+                            #{idx + 1}
                           </span>
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-fg">
-                              <span>{p.name}</span>
+                              <span className="truncate">{cand.label}</span>
                               {active && (
                                 <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-bold text-accent">
-                                  Activa
+                                  Reproduciendo
                                 </span>
                               )}
-                              {circuit === "OPEN" && (
+                              {!active && failed && (
+                                <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-300">
+                                  Falló
+                                </span>
+                              )}
+                              {!playable && (
                                 <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                                  Inestable
-                                </span>
-                              )}
-                              {p.requiresCompatMode && (
-                                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-muted">
-                                  Sin sandbox
+                                  Requiere motor local
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-muted">{p.audioHint}</div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                              <span className="font-semibold text-fg/85">{cand.addonName}</span>
+                              {cand.badges.map((badge) => (
+                                <span
+                                  key={badge}
+                                  className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-fg/85"
+                                >
+                                  {badge}
+                                </span>
+                              ))}
+                            </div>
                           </div>
                         </div>
-                        {active && <Check className="size-5 text-accent" />}
+                        {active && <Check className="size-5 shrink-0 text-accent" />}
                       </button>
                     );
                   })}
                 </div>
-              </div>
+              )}
 
-              {/* Smart TV Remote Help */}
-              <div className="rounded-2xl border border-line bg-white/[0.02] p-4 text-xs text-muted">
-                <div className="mb-1 font-bold text-fg">Atajos de control remoto y teclado:</div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-dim">
-                  <div>• <strong className="text-fg">S</strong>: Rotar opción al instante</div>
-                  <div>• <strong className="text-fg">E</strong>: Ver episodios de la serie</div>
-                  <div>• <strong className="text-fg">A</strong>: Abrir este panel</div>
-                  <div>• <strong className="text-fg">F</strong>: Pantalla completa</div>
+              {/* Footer: Settings + Shortcuts */}
+              <div className="space-y-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3 text-xs font-bold text-fg transition hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-accent"
+                >
+                  <Settings className="size-4 text-accent" />
+                  <span>Gestionar Addons en Ajustes</span>
+                </button>
+
+                <div className="rounded-2xl border border-line bg-white/[0.02] p-4 text-xs text-muted">
+                  <div className="mb-1.5 font-bold text-fg">Atajos de control remoto y teclado:</div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-dim">
+                    <div>• <strong className="text-fg">S</strong>: Siguiente fuente</div>
+                    <div>• <strong className="text-fg">A</strong>: Abrir fuentes</div>
+                    <div>• <strong className="text-fg">E</strong>: Ver episodios</div>
+                    <div>• <strong className="text-fg">F</strong>: Pantalla completa</div>
+                  </div>
                 </div>
               </div>
             </div>

@@ -1,30 +1,44 @@
-import { useEffect, useRef, useState } from 'react';
-import { apiUrl } from './api';
-import { resolveJellyfinStream } from './jellyfin';
-import { getProfileData } from './store';
-import type { EpisodePointer, MediaItem } from './types';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { queryStremioAddons } from "../core/addons/stremio.client";
+import {
+  buildBadges,
+  rankStreamCandidates,
+  scoreStreamCandidate,
+} from "../core/addons/stream.ranker";
+import type {
+  ParsedStreamMetadata,
+  PlayableStreamCandidate,
+  StreamResolution,
+} from "../core/addons/types";
+import { apiUrl } from "./api";
+import { resolveJellyfinStream } from "./jellyfin";
+import { getProfileData, useProfileData } from "./store";
+import type { EpisodePointer, MediaItem, ProfileSettings } from "./types";
 
 /**
- * Cliente del pipeline de stream directo.
+ * Cliente del pipeline híbrido de stream directo.
  *
- * Consulta primero Jellyfin personal (si está configurado) y luego `/api/stream`.
- * Mientras no haya un resolver disponible, la respuesta viene vacía y esta capa
- * se queda callada: el reproductor sigue con el iframe como respaldo.
+ * Combina en paralelo:
+ * 1) Jellyfin personal (prioridad máxima si está configurado)
+ * 2) Addons Stremio configurados por el usuario
+ * 3) `/api/stream` únicamente para clásicos de dominio público (<= 1980)
  */
+
+export interface ResolvedStreamSubtitle {
+  readonly url: string;
+  readonly label: string;
+  readonly lang: string;
+  readonly default?: boolean;
+}
 
 export interface ResolvedStreamSource {
   readonly providerId: string;
   readonly providerName: string;
-  readonly kind: 'hls' | 'mp4';
+  readonly kind: "hls" | "mp4";
   readonly quality: string | null;
   readonly language: string | null;
   readonly url: string;
-  readonly subtitles: ReadonlyArray<{
-    url: string;
-    label: string;
-    lang: string;
-    default?: boolean;
-  }>;
+  readonly subtitles: readonly ResolvedStreamSubtitle[];
 }
 
 export interface NativeStreamState {
@@ -32,6 +46,16 @@ export interface NativeStreamState {
   readonly loading: boolean;
   readonly configured: boolean;
   readonly error: string | null;
+}
+
+export interface HybridStreamsState {
+  readonly candidates: readonly PlayableStreamCandidate[];
+  readonly playableCandidates: readonly PlayableStreamCandidate[];
+  readonly loading: boolean;
+  readonly errors: ReadonlyArray<{ addonName: string; reason: string }>;
+  readonly hasConfiguredSources: boolean;
+  readonly hasLocalEngine: boolean;
+  readonly refresh: () => void;
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -42,11 +66,25 @@ interface CacheEntry {
   readonly state: NativeStreamState;
 }
 
+interface HybridResolvedPayload {
+  readonly candidates: readonly PlayableStreamCandidate[];
+  readonly errors: ReadonlyArray<{ addonName: string; reason: string }>;
+}
+
+interface HybridCacheEntry {
+  readonly at: number;
+  readonly payload: HybridResolvedPayload;
+}
+
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<NativeStreamState>>();
 
+const hybridCache = new Map<string, HybridCacheEntry>();
+const hybridInFlight = new Map<string, Promise<HybridResolvedPayload>>();
+
 export function clearNativeStreamCache(): void {
   cache.clear();
+  hybridCache.clear();
 }
 
 const EMPTY: NativeStreamState = {
@@ -61,10 +99,10 @@ const cacheKeyOf = (item: MediaItem, episode?: EpisodePointer): string => {
   return [
     item.id,
     item.type,
-    episode?.season ?? '',
-    episode?.episode ?? '',
-    jellyfin?.url ?? '',
-  ].join('|');
+    episode?.season ?? "",
+    episode?.episode ?? "",
+    jellyfin?.url ?? "",
+  ].join("|");
 };
 
 const fetchSources = async (
@@ -85,18 +123,18 @@ const fetchSources = async (
   }
 
   const params = new URLSearchParams({ imdb: item.id, type: item.type });
-  if (item.type === 'series') {
-    params.set('season', String(episode?.season ?? 1));
-    params.set('episode', String(episode?.episode ?? 1));
+  if (item.type === "series") {
+    params.set("season", String(episode?.season ?? 1));
+    params.set("episode", String(episode?.episode ?? 1));
   }
   const year = Number.parseInt(String(item.year), 10);
-  if (Number.isFinite(year) && year > 1900) params.set('year', String(year));
-  if (item.runtimeMinutes) params.set('runtime', String(item.runtimeMinutes));
-  if (item.title) params.set('title', item.title);
+  if (Number.isFinite(year) && year > 1900) params.set("year", String(year));
+  if (item.runtimeMinutes) params.set("runtime", String(item.runtimeMinutes));
+  if (item.title) params.set("title", item.title);
 
   const response = await fetch(apiUrl(`/api/stream?${params.toString()}`), {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: { Accept: 'application/json' },
+    headers: { Accept: "application/json" },
   });
 
   if (!response.ok) {
@@ -125,7 +163,9 @@ export function useNativeStream(
   const key = cacheKeyOf(item, episode);
   const [state, setState] = useState<NativeStreamState>(() => {
     const hit = cache.get(key);
-    return hit && Date.now() - hit.at < CACHE_TTL_MS ? hit.state : { ...EMPTY, loading: enabled };
+    return hit && Date.now() - hit.at < CACHE_TTL_MS
+      ? hit.state
+      : { ...EMPTY, loading: enabled };
   });
 
   const alive = useRef(true);
@@ -165,7 +205,7 @@ export function useNativeStream(
       })
       .catch((error: unknown) => {
         if (!alive.current) return;
-        const message = error instanceof Error ? error.message : 'request_failed';
+        const message = error instanceof Error ? error.message : "request_failed";
         // Un fallo de red no debe romper el reproductor: cae al iframe.
         setState({ ...EMPTY, error: message });
       });
@@ -174,4 +214,262 @@ export function useNativeStream(
   }, [key, enabled]);
 
   return state;
+}
+
+/* ------------------------ Pipeline híbrido de streams ------------------------ */
+
+function mapQualityToResolution(quality: string | null): StreamResolution {
+  if (!quality) return "unknown";
+  const lower = quality.toLowerCase();
+  if (lower.includes("4k") || lower.includes("2160")) return "4k";
+  if (lower.includes("1080")) return "1080p";
+  if (lower.includes("720")) return "720p";
+  if (/^\d+p$/.test(lower)) return "sd";
+  return "unknown";
+}
+
+function mapLanguageCode(language: string | null): string[] {
+  if (!language) return [];
+  const lower = language.toLowerCase();
+  if (lower === "eng" || lower === "en" || lower.includes("english")) return ["english"];
+  if (lower.includes("lat")) return ["latino"];
+  if (lower === "spa" || lower === "es" || lower.includes("esp")) return ["latino"];
+  return [];
+}
+
+function resolvedSourceToCandidate(
+  source: ResolvedStreamSource,
+  sourceType: "jellyfin" | "archive",
+  index: number,
+  settings: ProfileSettings,
+): PlayableStreamCandidate {
+  const meta: ParsedStreamMetadata = {
+    resolution: mapQualityToResolution(source.quality),
+    isCam: false,
+    hdr: null,
+    audioLanguages: mapLanguageCode(source.language),
+    isDirectHttp: true,
+  };
+
+  const labelParts = [
+    source.quality,
+    source.language ? source.language.toUpperCase() : null,
+    source.providerName,
+  ].filter((v): v is string => Boolean(v));
+
+  return {
+    id: `${sourceType}:${source.providerId}:${index}`,
+    sourceType,
+    addonId: source.providerId,
+    addonName: source.providerName,
+    label: labelParts.length > 0 ? labelParts.join(" · ") : source.providerName,
+    rawDetails: source.providerName,
+    streamUrl: source.url,
+    kind: source.kind,
+    requiresLocalEngine: false,
+    requiresProxy: false,
+    subtitles: source.subtitles,
+    meta,
+    score: scoreStreamCandidate(meta, true, sourceType, settings.playbackPrefs),
+    badges: buildBadges(meta, sourceType, false),
+  };
+}
+
+async function fetchArchiveCandidates(
+  item: MediaItem,
+  settings: ProfileSettings,
+): Promise<PlayableStreamCandidate[]> {
+  const parsedYear = Number.parseInt(String(item.year), 10);
+  if (
+    item.type !== "movie" ||
+    !Number.isFinite(parsedYear) ||
+    parsedYear <= 1800 ||
+    parsedYear > 1980
+  ) {
+    return [];
+  }
+
+  try {
+    const params = new URLSearchParams({
+      imdb: item.id,
+      type: item.type,
+      year: String(parsedYear),
+    });
+    if (item.runtimeMinutes) params.set("runtime", String(item.runtimeMinutes));
+    if (item.title) params.set("title", item.title);
+
+    const response = await fetch(apiUrl(`/api/stream?${params.toString()}`), {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) return [];
+
+    const payload = (await response.json()) as { sources?: ResolvedStreamSource[] };
+    const sources = Array.isArray(payload.sources) ? payload.sources : [];
+    return sources.map((source, idx) =>
+      resolvedSourceToCandidate(source, "archive", idx, settings),
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function fetchHybridSources(
+  item: MediaItem,
+  episode: EpisodePointer | undefined,
+  settings: ProfileSettings,
+): Promise<HybridResolvedPayload> {
+  const hasJellyfin = Boolean(settings.jellyfin?.url && settings.jellyfin?.apiKey);
+
+  const [jellyfinSource, addonResult, archiveCandidates] = await Promise.all([
+    hasJellyfin && settings.jellyfin
+      ? resolveJellyfinStream(settings.jellyfin, item, episode)
+      : Promise.resolve(null),
+    queryStremioAddons(
+      settings.addons,
+      item,
+      episode,
+      settings.localEngine,
+      settings.streamProxyUrl,
+      settings.playbackPrefs,
+    ),
+    fetchArchiveCandidates(item, settings),
+  ]);
+
+  const all: PlayableStreamCandidate[] = [];
+  if (jellyfinSource) {
+    all.push(resolvedSourceToCandidate(jellyfinSource, "jellyfin", 0, settings));
+  }
+  all.push(...addonResult.candidates, ...archiveCandidates);
+
+  return {
+    candidates: rankStreamCandidates(all, settings.playbackPrefs),
+    errors: addonResult.errors,
+  };
+}
+
+function hybridCacheKeyOf(
+  item: MediaItem,
+  episode: EpisodePointer | undefined,
+  settings: ProfileSettings,
+): string {
+  const enabledAddons = settings.addons
+    .filter((a) => a.enabled)
+    .map((a) => a.manifestUrl)
+    .join(",");
+
+  return [
+    item.id,
+    item.type,
+    episode?.season ?? "",
+    episode?.episode ?? "",
+    settings.jellyfin?.url ?? "",
+    settings.jellyfin?.apiKey ?? "",
+    enabledAddons,
+    settings.localEngine.kind,
+    settings.localEngine.url,
+    settings.streamProxyUrl ?? "",
+    settings.playbackPrefs.quality,
+    settings.playbackPrefs.audio,
+    String(settings.playbackPrefs.excludeCam),
+  ].join("|");
+}
+
+export function useHybridStreams(
+  item: MediaItem,
+  episode?: EpisodePointer,
+  enabled = true,
+): HybridStreamsState {
+  const { settings } = useProfileData();
+  const key = hybridCacheKeyOf(item, episode, settings);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const hasConfiguredSources = Boolean(
+    (settings.jellyfin?.url && settings.jellyfin?.apiKey) ||
+      settings.addons.some((a) => a.enabled),
+  );
+  const hasLocalEngine =
+    settings.localEngine.kind !== "none" &&
+    Boolean(settings.localEngine.url?.trim());
+
+  const [resolved, setResolved] = useState<HybridResolvedPayload>(() => {
+    const hit = hybridCache.get(key);
+    return hit && Date.now() - hit.at < CACHE_TTL_MS
+      ? hit.payload
+      : { candidates: [], errors: [] };
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (!enabled) return false;
+    const hit = hybridCache.get(key);
+    return !(hit && Date.now() - hit.at < CACHE_TTL_MS);
+  });
+
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(() => {
+    hybridCache.delete(key);
+    hybridInFlight.delete(key);
+    setRefreshTick((t) => t + 1);
+  }, [key]);
+
+  useEffect(() => {
+    if (!enabled) {
+      setResolved({ candidates: [], errors: [] });
+      setLoading(false);
+      return;
+    }
+
+    const hit = hybridCache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      setResolved(hit.payload);
+      setLoading(false);
+      return;
+    }
+
+    let pending = hybridInFlight.get(key);
+    if (!pending) {
+      pending = fetchHybridSources(item, episode, settings).finally(() => {
+        hybridInFlight.delete(key);
+      });
+      hybridInFlight.set(key, pending);
+    }
+
+    setLoading(true);
+
+    pending
+      .then((payload) => {
+        hybridCache.set(key, { at: Date.now(), payload });
+        if (alive.current) {
+          setResolved(payload);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (alive.current) {
+          setResolved({ candidates: [], errors: [] });
+          setLoading(false);
+        }
+      });
+    // `key` resume item, episodio y configuración relevante; los objetos cambian por render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled, refreshTick]);
+
+  const playableCandidates = resolved.candidates.filter((c) => Boolean(c.streamUrl));
+
+  return {
+    candidates: resolved.candidates,
+    playableCandidates,
+    loading,
+    errors: resolved.errors,
+    hasConfiguredSources,
+    hasLocalEngine,
+    refresh,
+  };
 }

@@ -2,7 +2,6 @@ import { motion } from "motion/react";
 import { Check, Cloud, Eye, EyeOff, Keyboard, Loader2, LogOut, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cloudActions, useCloud } from "../lib/cloud";
-import { defaultProviderManager } from "../core/providers/provider.manager";
 import { cx } from "../lib/format";
 import { normalizeJellyfinUrl, testJellyfinConnection } from "../lib/jellyfin";
 import { clearNativeStreamCache } from "../lib/native-stream";
@@ -10,6 +9,7 @@ import { actions, useActiveProfile, useProfiles, useSettings } from "../lib/stor
 import { ui } from "../lib/ui";
 import type { JellyfinConfig, ProfileSettings } from "../lib/types";
 import { Avatar } from "../components/Avatar";
+import { AddonsSettings } from "../components/AddonsSettings";
 import { Bezel } from "../components/Bezel";
 import { THEMES, type ThemeId } from "../lib/themes";
 import { PageHeader } from "../components/PageParts";
@@ -208,6 +208,8 @@ export function Settings() {
           )}
         </Card>
 
+        <AddonsSettings settings={s} onUpdate={set} />
+
         <Card title="Reproducción">
           <Toggle
             label="Reproducir avances automáticamente"
@@ -227,16 +229,6 @@ export function Settings() {
             checked={s.autoplayNext}
             onChange={(v) => set({ autoplayNext: v })}
           />
-          <Row label="Opción de reproducción predeterminada">
-            <Options
-              value={s.preferredProvider}
-              onChange={(v) => set({ preferredProvider: v })}
-              options={defaultProviderManager.getAll().map((p) => ({
-                id: p.id,
-                label: `${p.shortName} (${p.audioHint})`,
-              }))}
-            />
-          </Row>
           <Row label="Velocidad predeterminada">
             <Options
               value={s.playbackRate}

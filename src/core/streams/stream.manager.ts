@@ -1,4 +1,4 @@
-import { ProviderCircuitBreaker } from '../providers/circuit-breaker.js';
+import { ProviderCircuitBreaker } from './circuit-breaker.js';
 import {
   isUsableSource,
   isUsableStreamRequest,

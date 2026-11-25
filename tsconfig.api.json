@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["api/**/*.ts", "src/core/streams/**/*.ts", "src/core/providers/circuit-breaker.ts"]
+  "include": ["api/**/*.ts", "src/core/streams/**/*.ts"]
 }

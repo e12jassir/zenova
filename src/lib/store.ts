@@ -29,8 +29,15 @@ export const DEFAULT_SETTINGS: ProfileSettings = {
   reduceMotion: false,
   subtitles: "off",
   playbackRate: 1,
-  preferredProvider: "playlatin",
   theme: "ember",
+  addons: [],
+  localEngine: { kind: "none", url: "http://127.0.0.1:11470" },
+  playbackPrefs: {
+    quality: "1080p",
+    audio: "latino",
+    excludeCam: true,
+    autoPick: true,
+  },
 };
 
 const emptyData = (kids = false): ProfileData => ({
@@ -75,18 +82,25 @@ export function normalizeCloudState(raw: unknown): CloudState {
 
   for (const p of profiles) {
     const d = rawData[p.id] ?? emptyData(p.kids);
-    const currentPreferred = d.settings?.preferredProvider;
-    const preferredProvider =
-      !currentPreferred ||
-      currentPreferred === "vidsrc_pm" ||
-      currentPreferred === "multiembed"
-        ? "playlatin"
-        : currentPreferred;
+    const rawSettings = (d.settings ?? {}) as Partial<ProfileSettings> & Record<string, unknown>;
+    const { preferredProvider: _legacyProvider, ...cleanSettings } = rawSettings;
 
     data[p.id] = {
       ...emptyData(p.kids),
       ...d,
-      settings: { ...DEFAULT_SETTINGS, ...d.settings, preferredProvider },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...cleanSettings,
+        addons: Array.isArray(rawSettings.addons) ? rawSettings.addons : [],
+        localEngine: {
+          ...DEFAULT_SETTINGS.localEngine,
+          ...(rawSettings.localEngine ?? {}),
+        },
+        playbackPrefs: {
+          ...DEFAULT_SETTINGS.playbackPrefs,
+          ...(rawSettings.playbackPrefs ?? {}),
+        },
+      },
     };
   }
 
