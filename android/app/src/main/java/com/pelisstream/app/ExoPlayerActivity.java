@@ -50,6 +50,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private ExoPlayer player;
     private PlayerView playerView;
     private LinearLayout topBar;
+    private View loadingOverlay;
+
+    private String playbackUrl;
+    private String playbackKind;
+    private List<MediaItem.SubtitleConfiguration> subtitleConfigs;
+    private boolean retriedAsHls = false;
+    private double initialTimeSec = 0.0;
 
     private boolean finished = false;
     private boolean completed = false;
@@ -61,32 +68,20 @@ public class ExoPlayerActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         setupFullscreen();
+        setContentView(R.layout.activity_exoplayer);
 
         Intent intent = getIntent();
-        String url = intent.getStringExtra("url");
+        playbackUrl = intent.getStringExtra("url");
         String title = intent.getStringExtra("title");
         String subtitleText = intent.getStringExtra("subtitleText");
-        String kind = intent.getStringExtra("kind");
+        playbackKind = intent.getStringExtra("kind");
         String headersJson = intent.getStringExtra("headersJson");
         String subtitlesJson = intent.getStringExtra("subtitlesJson");
-        double initialTimeSec = intent.getDoubleExtra("initialTimeSec", 0.0);
+        initialTimeSec = intent.getDoubleExtra("initialTimeSec", 0.0);
 
-        FrameLayout root = new FrameLayout(this);
-        root.setLayoutParams(new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        root.setBackgroundColor(Color.BLACK);
-
-        playerView = new PlayerView(this);
-        playerView.setLayoutParams(new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        playerView.setUseController(true);
-        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        playerView.setKeepScreenOn(true);
-        root.addView(playerView);
+        FrameLayout root = findViewById(R.id.exo_root);
+        playerView = findViewById(R.id.exo_player_view);
+        loadingOverlay = findViewById(R.id.exo_loading_overlay);
 
         topBar = buildTopOverlay(title, subtitleText);
         root.addView(topBar);
@@ -95,9 +90,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
             (PlayerView.ControllerVisibilityListener) visibility -> topBar.setVisibility(visibility)
         );
 
-        setContentView(root);
-
-        if (TextUtils.isEmpty(url)) {
+        if (TextUtils.isEmpty(playbackUrl)) {
             hadError = true;
             errorMessage = "Missing playback URL";
             finishWithResult();
@@ -106,22 +99,16 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
         DefaultHttpDataSource.Factory dataSourceFactory = new DefaultHttpDataSource.Factory()
             .setUserAgent(DEFAULT_USER_AGENT)
-            .setAllowCrossProtocolRedirects(true);
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000);
 
         Map<String, String> headers = parseHeaders(headersJson);
         if (!headers.isEmpty()) {
             dataSourceFactory.setDefaultRequestProperties(headers);
         }
 
-        MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(url);
-        if ("hls".equalsIgnoreCase(kind)) {
-            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8);
-        }
-
-        List<MediaItem.SubtitleConfiguration> subtitleConfigs = parseSubtitles(subtitlesJson);
-        if (!subtitleConfigs.isEmpty()) {
-            mediaItemBuilder.setSubtitleConfigurations(subtitleConfigs);
-        }
+        subtitleConfigs = parseSubtitles(subtitlesJson);
 
         player = new ExoPlayer.Builder(this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
@@ -130,6 +117,18 @@ public class ExoPlayerActivity extends AppCompatActivity {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
+                if (!retriedAsHls
+                    && "hls".equalsIgnoreCase(playbackKind)
+                    && !playbackUrl.toLowerCase(Locale.US).contains(".m3u8")) {
+                    retriedAsHls = true;
+                    player.setMediaItem(buildMediaItem(playbackUrl, true, subtitleConfigs));
+                    if (initialTimeSec > 10.0) {
+                        player.seekTo((long) (initialTimeSec * 1000.0));
+                    }
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                    return;
+                }
                 hadError = true;
                 errorMessage = error.getMessage();
                 finishWithResult();
@@ -137,15 +136,23 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
             @Override
             public void onPlaybackStateChanged(int playbackState) {
+                loadingOverlay.setVisibility(
+                    playbackState == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE
+                );
                 if (playbackState == Player.STATE_ENDED) {
                     completed = true;
                     finishWithResult();
                 }
             }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                loadingOverlay.setVisibility(View.GONE);
+            }
         });
 
         playerView.setPlayer(player);
-        player.setMediaItem(mediaItemBuilder.build());
+        player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
 
         if (initialTimeSec > 10.0) {
             player.seekTo((long) (initialTimeSec * 1000.0));
@@ -153,6 +160,21 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
         player.prepare();
         player.setPlayWhenReady(true);
+    }
+
+    private MediaItem buildMediaItem(
+        String url,
+        boolean forceHls,
+        List<MediaItem.SubtitleConfiguration> subtitleConfigs
+    ) {
+        MediaItem.Builder builder = new MediaItem.Builder().setUri(url);
+        if (forceHls || url.toLowerCase(Locale.US).contains(".m3u8")) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8);
+        }
+        if (subtitleConfigs != null && !subtitleConfigs.isEmpty()) {
+            builder.setSubtitleConfigurations(subtitleConfigs);
+        }
+        return builder.build();
     }
 
     private void setupFullscreen() {
