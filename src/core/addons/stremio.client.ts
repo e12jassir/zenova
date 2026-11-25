@@ -17,7 +17,7 @@ import type {
   StremioRawStream,
 } from "./types";
 
-const MANIFEST_TIMEOUT_MS = 6000;
+const MANIFEST_TIMEOUT_MS = 12000;
 const ENGINE_TEST_TIMEOUT_MS = 4000;
 const STREAM_QUERY_TIMEOUT_MS = 15000;
 
