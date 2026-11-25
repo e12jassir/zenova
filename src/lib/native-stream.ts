@@ -344,7 +344,11 @@ async function fetchHybridSources(
   all.push(...addonResult.candidates, ...archiveCandidates);
 
   return {
-    candidates: rankStreamCandidates(all, settings.playbackPrefs),
+    candidates: rankStreamCandidates(
+      all,
+      settings.playbackPrefs,
+      Boolean(settings.streamProxyUrl?.trim()),
+    ),
     errors: addonResult.errors,
   };
 }

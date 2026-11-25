@@ -19,7 +19,7 @@ import type {
 
 const MANIFEST_TIMEOUT_MS = 6000;
 const ENGINE_TEST_TIMEOUT_MS = 4000;
-const STREAM_QUERY_TIMEOUT_MS = 8000;
+const STREAM_QUERY_TIMEOUT_MS = 15000;
 
 interface StremioStreamResponse {
   streams?: StremioRawStream[];
@@ -208,7 +208,10 @@ function mapRawStreamToCandidate(
   let requiresProxy = false;
 
   if (rawUrl) {
-    kind = /\.m3u8(?:\?|$)/i.test(rawUrl) ? "hls" : "mp4";
+    kind =
+      meta.container === "hls" || /\.m3u8(?:$|\?|&|#)|\/hls\b|format=hls/i.test(rawUrl)
+        ? "hls"
+        : "mp4";
     if (hasProxyHeaders && proxyRequestHeaders) {
       requiresProxy = true;
       streamUrl = streamProxyUrl?.trim()
@@ -227,6 +230,16 @@ function mapRawStreamToCandidate(
     );
   }
 
+  const subtitles = Array.isArray(raw.subtitles)
+    ? raw.subtitles
+        .filter((s) => typeof s?.url === "string" && /^https?:\/\//i.test(s.url))
+        .map((s) => ({
+          url: s.url as string,
+          lang: (s.lang || "es").slice(0, 8),
+          label: (s.lang || "Subtítulo").toUpperCase(),
+        }))
+    : [];
+
   const rawDetails = [raw.name, raw.title, raw.description]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .map((v) => v.trim())
@@ -239,6 +252,7 @@ function mapRawStreamToCandidate(
     Boolean(streamUrl),
     "stremio-addon",
     prefs,
+    Boolean(streamProxyUrl?.trim()),
   );
 
   return {
@@ -254,7 +268,7 @@ function mapRawStreamToCandidate(
     fileIdx: raw.fileIdx,
     requiresLocalEngine,
     requiresProxy,
-    subtitles: [],
+    subtitles,
     meta,
     score,
     badges,

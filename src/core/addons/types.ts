@@ -35,9 +35,15 @@ export interface StremioRawStream {
       request?: Record<string, string>;
     };
   };
+  subtitles?: ReadonlyArray<{
+    id?: string;
+    url?: string;
+    lang?: string;
+  }>;
 }
 
 export type StreamResolution = "4k" | "1080p" | "720p" | "sd" | "unknown";
+export type StreamContainer = "mp4" | "hls" | "mkv" | "unknown";
 
 export interface ParsedStreamMetadata {
   resolution: StreamResolution;
@@ -49,6 +55,9 @@ export interface ParsedStreamMetadata {
   seeders?: number;
   codec?: string;
   isDirectHttp: boolean;
+  container?: StreamContainer;
+  isRemuxOrSurround?: boolean;
+  hasProxyHeaders?: boolean;
 }
 
 export interface PlayableStreamCandidate {

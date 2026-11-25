@@ -2,6 +2,7 @@ import type { PlaybackPreferences } from "../../lib/types";
 import type {
   ParsedStreamMetadata,
   PlayableStreamCandidate,
+  StreamContainer,
   StreamResolution,
   StremioRawStream,
 } from "./types";
@@ -17,10 +18,13 @@ const HDR_DV_RE = /dolby.?vision|\bdv\b/i;
 const HDR_10_RE = /hdr10\+?/i;
 const HDR_GENERIC_RE = /\bhdr\b/i;
 
-const LANG_LATINO_RE = /latino|\blat\b|🇲🇽|🇱🇦|\blatin\b/i;
+const LANG_LATINO_RE = /latino|\blat\b|🇲🇽|🇱🇦|\blatin\b|sololatino|lamovie/i;
 const LANG_CASTELLANO_RE = /castellano|español\s*españa|🇪🇸|\besp\b/i;
+const LANG_SPANISH_RE = /\bspanish\b|español/i;
 const LANG_DUAL_RE = /\bdual\b|\bmulti\b/i;
 const LANG_ENGLISH_RE = /\beng\b|\benglish\b|🇺🇸|🇬🇧/i;
+
+const REMUX_SURROUND_RE = /\b(remux|truehd|dts(?:-hd)?|ddp\s*5\.1|ddp\s*7\.1|ac3)\b/i;
 
 const SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(gb|mb)\b/i;
 const SEEDERS_EMOJI_RE = /👤\s*(\d+)/;
@@ -57,13 +61,39 @@ function detectHdr(text: string): ParsedStreamMetadata["hdr"] {
   return null;
 }
 
-function detectAudioLanguages(text: string): string[] {
+function stripSubtitleLines(raw: StremioRawStream): string {
+  return [raw.name, raw.title, raw.description, raw.behaviorHints?.filename]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .map((block) =>
+      block
+        .replace(/📝[^\n]*/g, "")
+        .replace(/^.*subtitles?:?.*$/gim, ""),
+    )
+    .join(" ");
+}
+
+function detectAudioLanguages(audioText: string): string[] {
   const langs: string[] = [];
-  if (LANG_LATINO_RE.test(text)) langs.push("latino");
-  if (LANG_CASTELLANO_RE.test(text)) langs.push("castellano");
-  if (LANG_DUAL_RE.test(text)) langs.push("dual");
-  if (LANG_ENGLISH_RE.test(text)) langs.push("english");
+  if (LANG_LATINO_RE.test(audioText)) langs.push("latino");
+  if (LANG_CASTELLANO_RE.test(audioText)) langs.push("castellano");
+  if (
+    LANG_SPANISH_RE.test(audioText) &&
+    !langs.includes("latino") &&
+    !langs.includes("castellano")
+  ) {
+    langs.push("spanish");
+  }
+  if (LANG_DUAL_RE.test(audioText)) langs.push("dual");
+  if (LANG_ENGLISH_RE.test(audioText)) langs.push("english");
   return langs;
+}
+
+function detectContainer(raw: StremioRawStream, text: string): StreamContainer {
+  const url = raw.url?.trim() ?? "";
+  if (/\bhls\b|\.m3u8(?:$|\?|&|#)/i.test(`${text} ${url}`)) return "hls";
+  if (/\.mp4\b|\bmp4\b/i.test(`${text} ${url}`)) return "mp4";
+  if (/\.mkv\b|\bmkv\b/i.test(`${text} ${url}`)) return "mkv";
+  return "unknown";
 }
 
 function detectSize(
@@ -118,18 +148,23 @@ export function parseStreamMetadata(raw: StremioRawStream): ParsedStreamMetadata
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .join(" ");
 
+  const audioText = stripSubtitleLines(raw);
   const { sizeBytes, sizeLabel } = detectSize(raw, text);
+  const proxyHeaders = raw.behaviorHints?.proxyHeaders?.request;
 
   return {
     resolution: detectResolution(text),
     isCam: CAM_RE.test(text),
     hdr: detectHdr(text),
-    audioLanguages: detectAudioLanguages(text),
+    audioLanguages: detectAudioLanguages(audioText),
     sizeBytes,
     sizeLabel,
     seeders: detectSeeders(text),
     codec: detectCodec(text),
     isDirectHttp: Boolean(raw.url && /^https?:\/\//i.test(raw.url.trim())),
+    container: detectContainer(raw, text),
+    isRemuxOrSurround: REMUX_SURROUND_RE.test(text),
+    hasProxyHeaders: Boolean(proxyHeaders && Object.keys(proxyHeaders).length > 0),
   };
 }
 
@@ -150,6 +185,7 @@ const HDR_LABELS: Record<NonNullable<ParsedStreamMetadata["hdr"]>, string> = {
 const AUDIO_LABELS: Record<string, string> = {
   latino: "Latino",
   castellano: "Castellano",
+  spanish: "Español",
   dual: "Dual",
   english: "Inglés",
 };
@@ -209,6 +245,12 @@ export function buildBadges(
     }
   }
 
+  if (meta.container === "mp4") {
+    badges.push("MP4");
+  } else if (meta.container === "hls") {
+    badges.push("HLS");
+  }
+
   if (sourceType === "jellyfin") {
     badges.push("Jellyfin");
   } else if (sourceType === "archive") {
@@ -223,7 +265,7 @@ export function buildBadges(
     badges.push(`👤 ${meta.seeders}`);
   }
 
-  return badges;
+  return badges.slice(0, 5);
 }
 
 const RESOLUTION_SCORES: Record<
@@ -241,6 +283,7 @@ export function scoreStreamCandidate(
   playableNow: boolean,
   sourceType: PlayableStreamCandidate["sourceType"],
   prefs: PlaybackPreferences,
+  hasProxyConfigured = false,
 ): number {
   let score = 0;
 
@@ -251,11 +294,14 @@ export function scoreStreamCandidate(
   score += RESOLUTION_SCORES[prefs.quality]?.[meta.resolution] ?? 0;
 
   const langs = meta.audioLanguages;
-  if (prefs.audio === "latino" && (langs.includes("latino") || langs.includes("dual"))) {
+  if (
+    prefs.audio === "latino" &&
+    (langs.includes("latino") || langs.includes("spanish") || langs.includes("dual"))
+  ) {
     score += 180;
   } else if (
     prefs.audio === "castellano" &&
-    (langs.includes("castellano") || langs.includes("dual"))
+    (langs.includes("castellano") || langs.includes("spanish") || langs.includes("dual"))
   ) {
     score += 180;
   } else if (prefs.audio === "original" && langs.includes("english")) {
@@ -263,6 +309,12 @@ export function scoreStreamCandidate(
   }
 
   if (meta.isDirectHttp) score += 120;
+  if (meta.container === "mp4") score += 140;
+  else if (meta.container === "hls") score += 110;
+  else if (meta.container === "mkv") score -= 160;
+  if (meta.isRemuxOrSurround) score -= 120;
+  if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
+
   if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
   }
@@ -274,6 +326,7 @@ export function scoreStreamCandidate(
 export function rankStreamCandidates(
   candidates: readonly PlayableStreamCandidate[],
   prefs: PlaybackPreferences,
+  hasProxyConfigured = false,
 ): PlayableStreamCandidate[] {
   return candidates
     .map((candidate) => ({
@@ -283,6 +336,7 @@ export function rankStreamCandidates(
         Boolean(candidate.streamUrl),
         candidate.sourceType,
         prefs,
+        hasProxyConfigured,
       ),
     }))
     .sort((a, b) => b.score - a.score);
