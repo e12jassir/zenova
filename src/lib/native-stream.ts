@@ -10,7 +10,7 @@ import type {
   PlayableStreamCandidate,
   StreamResolution,
 } from "../core/addons/types";
-import { apiUrl } from "./api";
+import { apiUrl, isNativeApp } from "./api";
 import { resolveJellyfinStream } from "./jellyfin";
 import { getProfileData, useProfileData } from "./store";
 import type { EpisodePointer, MediaItem, ProfileSettings } from "./types";
@@ -270,7 +270,14 @@ function resolvedSourceToCandidate(
     requiresProxy: false,
     subtitles: source.subtitles,
     meta,
-    score: scoreStreamCandidate(meta, true, sourceType, settings.playbackPrefs),
+    score: scoreStreamCandidate(
+      meta,
+      true,
+      sourceType,
+      settings.playbackPrefs,
+      false,
+      isNativeApp(),
+    ),
     badges: buildBadges(meta, sourceType, false),
   };
 }
@@ -348,6 +355,7 @@ async function fetchHybridSources(
       all,
       settings.playbackPrefs,
       Boolean(settings.streamProxyUrl?.trim()),
+      isNativeApp(),
     ),
     errors: addonResult.errors,
   };

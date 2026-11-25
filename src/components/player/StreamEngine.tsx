@@ -11,8 +11,20 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { PlayableStreamCandidate } from "../../core/addons/types";
+import {
+  canUseAndroidExoPlayer,
+  playInAndroidExoPlayer,
+  type AndroidPlaybackResult,
+} from "../../lib/android-player";
 import { cx } from "../../lib/format";
 import type { HybridStreamsState } from "../../lib/native-stream";
 import { actions, getProfileData } from "../../lib/store";
@@ -20,6 +32,15 @@ import type { Episode, EpisodePointer, MediaItem } from "../../lib/types";
 import { NativePlayer } from "../NativePlayer";
 import { SmartImage } from "../SmartImage";
 import type { Panel } from "./PlayerControls";
+
+type CandidateWithHeaders = PlayableStreamCandidate & {
+  readonly requestHeaders?: Readonly<Record<string, string>>;
+};
+
+let inFlightAndroidLaunch: {
+  key: string;
+  promise: Promise<AndroidPlaybackResult>;
+} | null = null;
 
 export interface StreamEngineProps {
   item: MediaItem;
@@ -71,6 +92,117 @@ export function StreamEngine({
     ? `T${episode.season}:E${episode.episode}${currentEp ? ` · ${currentEp.title}` : ""}`
     : undefined;
 
+  const isAndroidNative = canUseAndroidExoPlayer();
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const latestRef = useRef({
+    item,
+    episode,
+    onSourceError,
+    onNextEpisode,
+    onClose,
+  });
+  latestRef.current = { item, episode, onSourceError, onNextEpisode, onClose };
+
+  const handleExoResult = useCallback((sourceId: string, res: AndroidPlaybackResult) => {
+    const latest = latestRef.current;
+    if (res.duration > 0 && res.currentTime > 0) {
+      actions.saveProgress(latest.item, res.currentTime, res.duration, latest.episode);
+    }
+    if (res.hadError) {
+      latest.onSourceError(sourceId);
+    } else if (res.completed && latest.onNextEpisode) {
+      latest.onNextEpisode();
+    } else {
+      latest.onClose();
+    }
+  }, []);
+
+  const startExoPlayerPromise = useCallback(
+    (source: PlayableStreamCandidate, force = false): Promise<AndroidPlaybackResult> | null => {
+      if (!source.streamUrl) return null;
+      const launchKey = `${item.id}:${episode?.season ?? ""}:${episode?.episode ?? ""}:${source.id}`;
+
+      if (!force && inFlightAndroidLaunch?.key === launchKey) {
+        return inFlightAndroidLaunch.promise;
+      }
+
+      const rawHeaders = (source as CandidateWithHeaders).requestHeaders;
+      const headers = rawHeaders ? { ...rawHeaders } : undefined;
+
+      const promise = playInAndroidExoPlayer({
+        url: source.streamUrl,
+        title: item.title,
+        subtitleText: episodeText,
+        kind: source.kind,
+        headers,
+        subtitles: source.subtitles.map((s) => ({
+          url: s.url,
+          label: s.label,
+          lang: s.lang,
+        })),
+        initialTimeSec: nativeInitialTime,
+      }).finally(() => {
+        if (inFlightAndroidLaunch?.promise === promise) {
+          inFlightAndroidLaunch = null;
+        }
+      });
+
+      inFlightAndroidLaunch = { key: launchKey, promise };
+      return promise;
+    },
+    [item.id, item.title, episode?.season, episode?.episode, episodeText, nativeInitialTime],
+  );
+
+  const launchExoPlayer = useCallback(() => {
+    if (!isAndroidNative || !activeSource?.streamUrl) return;
+    const sourceId = activeSource.id;
+    const promise = startExoPlayerPromise(activeSource, true);
+    if (!promise) return;
+    promise
+      .then((res) => {
+        if (!mountedRef.current) return;
+        handleExoResult(sourceId, res);
+      })
+      .catch(() => {
+        // Keep backdrop card open so user can retry or switch source
+      });
+  }, [isAndroidNative, activeSource, startExoPlayerPromise, handleExoResult]);
+
+  useEffect(() => {
+    if (!isAndroidNative || !activeSource?.streamUrl) return;
+    let alive = true;
+    const sourceId = activeSource.id;
+    const promise = startExoPlayerPromise(activeSource, false);
+    if (!promise) return;
+
+    promise
+      .then((res) => {
+        if (!alive) return;
+        handleExoResult(sourceId, res);
+      })
+      .catch(() => {
+        // Keep backdrop card open so user can retry or switch source
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [
+    isAndroidNative,
+    activeSource?.id,
+    activeSource?.streamUrl,
+    startExoPlayerPromise,
+    handleExoResult,
+  ]);
+
   // Estado 1: Buscando fuentes en addons y biblioteca
   if (streams.loading && !activeSource) {
     return (
@@ -109,8 +241,77 @@ export function StreamEngine({
     );
   }
 
-  // Estado 2: Fuente activa lista para NativePlayer
+  // Estado 2: Fuente activa lista para ExoPlayer (Android nativo) o NativePlayer (Web/TV browser)
   if (activeSource && activeSource.streamUrl) {
+    if (isAndroidNative) {
+      return (
+        <div className="relative flex size-full flex-col items-center justify-center overflow-hidden bg-black p-6 text-center">
+          <SmartImage
+            src={item.background}
+            alt=""
+            loading="eager"
+            className="absolute inset-0 size-full object-cover opacity-35"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-black/60" />
+
+          <div className="glass relative z-10 w-full max-w-lg rounded-3xl border border-line p-7 shadow-2xl refract">
+            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-accent/20 text-accent">
+              <Play className="ml-0.5 size-6 fill-accent" />
+            </span>
+            <h2 className="text-lg font-bold text-fg sm:text-xl">
+              Reproduciendo en ExoPlayer…
+            </h2>
+            <p className="mt-1 truncate text-sm font-medium text-fg/90">{item.title}</p>
+            {episodeText && (
+              <p className="mt-0.5 truncate text-xs text-muted">{episodeText}</p>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="rounded-full bg-accent/20 px-2.5 py-0.5 text-xs font-semibold text-accent">
+                {activeSource.addonName}
+              </span>
+              {activeSource.badges.map((badge) => (
+                <span
+                  key={badge}
+                  className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-fg/85"
+                >
+                  {badge}
+                </span>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={launchExoPlayer}
+                aria-label="Abrir reproductor"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+              >
+                <Play className="size-4 fill-ink" />
+                <span>Abrir de nuevo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel("servers")}
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+              >
+                <Layers className="size-4 text-accent" />
+                <span>Cambiar fuente</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+              >
+                <ArrowLeft className="size-4" />
+                <span>Volver</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <NativePlayer
         streamUrl={activeSource.streamUrl}

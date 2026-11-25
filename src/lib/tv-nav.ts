@@ -1,8 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { canUseAndroidExoPlayer, exitAndroidApp } from "./android-player";
 import { navigate, useRoute } from "./router";
 import { ui, uiStore } from "./ui";
 
 type Direction = "up" | "down" | "left" | "right";
+
+const TV_NAV_KEY_CODES = new Set([19, 20, 21, 22, 23, 37, 38, 39, 40]);
 
 const FOCUSABLE_SELECTOR = [
   'a[href]:not([tabindex="-1"])',
@@ -15,11 +18,24 @@ const FOCUSABLE_SELECTOR = [
 
 function getDirection(e: KeyboardEvent): Direction | null {
   const kc = e.keyCode || e.which;
-  if (e.key === "ArrowUp" || kc === 38) return "up";
-  if (e.key === "ArrowDown" || kc === 40) return "down";
-  if (e.key === "ArrowLeft" || kc === 37) return "left";
-  if (e.key === "ArrowRight" || kc === 39) return "right";
+  if (e.key === "ArrowUp" || kc === 38 || kc === 19) return "up";
+  if (e.key === "ArrowDown" || kc === 40 || kc === 20) return "down";
+  if (e.key === "ArrowLeft" || kc === 37 || kc === 21) return "left";
+  if (e.key === "ArrowRight" || kc === 39 || kc === 22) return "right";
   return null;
+}
+
+function isTvNavKey(e: KeyboardEvent): boolean {
+  if (
+    e.key === "ArrowUp" ||
+    e.key === "ArrowDown" ||
+    e.key === "ArrowLeft" ||
+    e.key === "ArrowRight"
+  ) {
+    return true;
+  }
+  const kc = e.keyCode || e.which;
+  return TV_NAV_KEY_CODES.has(kc);
 }
 
 function isBackKey(e: KeyboardEvent): boolean {
@@ -106,9 +122,57 @@ function findNextElement(current: HTMLElement, candidates: HTMLElement[], dir: D
  */
 export function useTvNavigation() {
   const route = useRoute();
+  const lastBackAtRef = useRef(0);
 
   useEffect(() => {
+    const onPointerOrTouch = () => {
+      delete document.documentElement.dataset.tvNav;
+    };
+
+    const handleAndroidBack = () => {
+      const state = uiStore.get();
+      if (state.player) {
+        ui.closePlayer();
+        return;
+      }
+      if (state.pinRequest) {
+        ui.resolvePin(false);
+        return;
+      }
+      if (state.accountModal) {
+        ui.closeAccountModal();
+        return;
+      }
+      if (state.profileEditor) {
+        ui.closeProfileEditor();
+        return;
+      }
+      if (state.details) {
+        ui.closeDetails();
+        return;
+      }
+      if (route.name !== "home") {
+        navigate({ name: "home" });
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackAtRef.current < 2000) {
+        lastBackAtRef.current = 0;
+        if (canUseAndroidExoPlayer()) {
+          void exitAndroidApp();
+        }
+      } else {
+        lastBackAtRef.current = now;
+        ui.toast("Presiona Atrás otra vez para salir");
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isTvNavKey(e)) {
+        document.documentElement.dataset.tvNav = "true";
+      }
+
       const state = uiStore.get();
       if (state.player) return;
 
@@ -141,6 +205,19 @@ export function useTvNavigation() {
         return;
       }
 
+      const kc = e.keyCode || e.which;
+      if (kc === 23 && e.key !== "Enter") {
+        const activeEl = document.activeElement;
+        if (
+          activeEl instanceof HTMLElement &&
+          !activeEl.closest('input, textarea, select, [contenteditable="true"]')
+        ) {
+          e.preventDefault();
+          activeEl.click();
+          return;
+        }
+      }
+
       const dir = getDirection(e);
       if (!dir) return;
 
@@ -169,6 +246,14 @@ export function useTvNavigation() {
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerOrTouch, { passive: true });
+    window.addEventListener("touchstart", onPointerOrTouch, { passive: true });
+    window.addEventListener("zenova:android-back", handleAndroidBack);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerOrTouch);
+      window.removeEventListener("touchstart", onPointerOrTouch);
+      window.removeEventListener("zenova:android-back", handleAndroidBack);
+    };
   }, [route.name]);
 }

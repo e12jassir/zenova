@@ -1,3 +1,4 @@
+import { isNativeApp } from "../../lib/api";
 import type {
   EpisodePointer,
   LocalEngineConfig,
@@ -201,6 +202,7 @@ function mapRawStreamToCandidate(
   const hasProxyHeaders = Boolean(
     proxyRequestHeaders && Object.keys(proxyRequestHeaders).length > 0,
   );
+  const isNative = isNativeApp();
 
   let streamUrl: string | null = null;
   let kind: PlayableStreamCandidate["kind"] = "mp4";
@@ -213,10 +215,15 @@ function mapRawStreamToCandidate(
         ? "hls"
         : "mp4";
     if (hasProxyHeaders && proxyRequestHeaders) {
-      requiresProxy = true;
-      streamUrl = streamProxyUrl?.trim()
-        ? buildProxiedUrl(rawUrl, proxyRequestHeaders, streamProxyUrl)
-        : rawUrl;
+      if (isNative) {
+        // ExoPlayer sends requestHeaders natively without CORS.
+        streamUrl = rawUrl;
+      } else {
+        requiresProxy = true;
+        streamUrl = streamProxyUrl?.trim()
+          ? buildProxiedUrl(rawUrl, proxyRequestHeaders, streamProxyUrl)
+          : rawUrl;
+      }
     } else {
       streamUrl = rawUrl;
     }
@@ -253,6 +260,7 @@ function mapRawStreamToCandidate(
     "stremio-addon",
     prefs,
     Boolean(streamProxyUrl?.trim()),
+    isNative,
   );
 
   return {
@@ -268,6 +276,7 @@ function mapRawStreamToCandidate(
     fileIdx: raw.fileIdx,
     requiresLocalEngine,
     requiresProxy,
+    requestHeaders: hasProxyHeaders ? proxyRequestHeaders : undefined,
     subtitles,
     meta,
     score,

@@ -73,6 +73,7 @@ export interface PlayableStreamCandidate {
   readonly fileIdx?: number;
   readonly requiresLocalEngine: boolean;
   readonly requiresProxy: boolean;
+  readonly requestHeaders?: Readonly<Record<string, string>>;
   readonly subtitles: readonly ResolvedStreamSubtitle[];
   readonly meta: ParsedStreamMetadata;
   readonly score: number;

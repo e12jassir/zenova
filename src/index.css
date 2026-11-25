@@ -265,3 +265,11 @@
     animation: none;
   }
 }
+
+/* -------------------- 10-Foot TV Focus Styles -------------------- */
+html[data-tv-nav="true"] :focus,
+html[data-tv-nav="true"] :focus-visible {
+  outline: 3px solid var(--color-accent) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}

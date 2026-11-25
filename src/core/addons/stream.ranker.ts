@@ -284,6 +284,7 @@ export function scoreStreamCandidate(
   sourceType: PlayableStreamCandidate["sourceType"],
   prefs: PlaybackPreferences,
   hasProxyConfigured = false,
+  isNative = false,
 ): number {
   let score = 0;
 
@@ -309,11 +310,17 @@ export function scoreStreamCandidate(
   }
 
   if (meta.isDirectHttp) score += 120;
-  if (meta.container === "mp4") score += 140;
-  else if (meta.container === "hls") score += 110;
-  else if (meta.container === "mkv") score -= 160;
-  if (meta.isRemuxOrSurround) score -= 120;
-  if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
+  if (isNative) {
+    // Native ExoPlayer decodes MKV/HEVC/HDR/DDP5.1 and injects custom headers directly.
+    if (meta.container === "mp4") score += 20;
+    else if (meta.container === "hls") score += 15;
+  } else {
+    if (meta.container === "mp4") score += 140;
+    else if (meta.container === "hls") score += 110;
+    else if (meta.container === "mkv") score -= 160;
+    if (meta.isRemuxOrSurround) score -= 120;
+    if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
+  }
 
   if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
@@ -327,6 +334,7 @@ export function rankStreamCandidates(
   candidates: readonly PlayableStreamCandidate[],
   prefs: PlaybackPreferences,
   hasProxyConfigured = false,
+  isNative = false,
 ): PlayableStreamCandidate[] {
   return candidates
     .map((candidate) => ({
@@ -337,6 +345,7 @@ export function rankStreamCandidates(
         candidate.sourceType,
         prefs,
         hasProxyConfigured,
+        isNative,
       ),
     }))
     .sort((a, b) => b.score - a.score);

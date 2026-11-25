@@ -1,3 +1,5 @@
+export const DEFAULT_NATIVE_API_BASE = "https://zenovaplus.vercel.app";
+
 export const API_BASE = (
   (import.meta.env.VITE_API_URL as string | undefined) ||
   (import.meta.env.VITE_API_BASE as string | undefined) ||
@@ -5,7 +7,14 @@ export const API_BASE = (
 ).replace(/\/+$/, "");
 
 export function apiUrl(path: string): string {
-  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (API_BASE) {
+    return `${API_BASE}${normalizedPath}`;
+  }
+  if (isNativeApp()) {
+    return `${DEFAULT_NATIVE_API_BASE}${normalizedPath}`;
+  }
+  return normalizedPath;
 }
 
 export function isNativeApp(): boolean {

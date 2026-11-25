@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "package:webos": "node packaging/package-webos.js",
     "package:tizen": "node packaging/package-tizen.js",
-    "package": "node packaging/package-all.js"
+    "package": "node packaging/package-all.js",
+    "build:apk": "npm run build && npx cap sync android && cd android && ANDROID_HOME=\"${ANDROID_HOME:-$HOME/Android/Sdk}\" ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",
