@@ -7,6 +7,7 @@ export interface AndroidPlaybackResult {
   completed: boolean;
   hadError: boolean;
   errorMessage?: string;
+  switchSource?: boolean;
 }
 
 export interface AndroidPlayOptions {
@@ -17,6 +18,8 @@ export interface AndroidPlayOptions {
   headers?: Record<string, string>;
   subtitles?: Array<{ url: string; label: string; lang: string }>;
   initialTimeSec?: number;
+  preferredAudio?: "latino" | "castellano" | "original" | "any";
+  preferredSubtitle?: "es" | "en" | "off";
 }
 
 export interface ZenovaNativePlayerPlugin {

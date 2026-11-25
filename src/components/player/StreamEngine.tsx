@@ -108,8 +108,9 @@ export function StreamEngine({
     onSourceError,
     onNextEpisode,
     onClose,
+    setPanel,
   });
-  latestRef.current = { item, episode, onSourceError, onNextEpisode, onClose };
+  latestRef.current = { item, episode, onSourceError, onNextEpisode, onClose, setPanel };
 
   const handleExoResult = useCallback((sourceId: string, res: AndroidPlaybackResult) => {
     const latest = latestRef.current;
@@ -118,6 +119,8 @@ export function StreamEngine({
     }
     if (res.hadError) {
       latest.onSourceError(sourceId);
+    } else if (res.switchSource) {
+      latest.setPanel("servers");
     } else if (res.completed && latest.onNextEpisode) {
       latest.onNextEpisode();
     } else {
@@ -136,6 +139,8 @@ export function StreamEngine({
 
       const rawHeaders = (source as CandidateWithHeaders).requestHeaders;
       const headers = rawHeaders ? { ...rawHeaders } : undefined;
+      const { settings } = getProfileData();
+      const playbackPrefs = settings.playbackPrefs;
 
       const promise = playInAndroidExoPlayer({
         url: source.streamUrl,
@@ -149,6 +154,8 @@ export function StreamEngine({
           lang: s.lang,
         })),
         initialTimeSec: nativeInitialTime,
+        preferredAudio: playbackPrefs.audio,
+        preferredSubtitle: settings.subtitles,
       }).finally(() => {
         if (inFlightAndroidLaunch?.promise === promise) {
           inFlightAndroidLaunch = null;

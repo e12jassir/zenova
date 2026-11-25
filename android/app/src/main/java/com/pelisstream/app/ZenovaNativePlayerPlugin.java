@@ -37,6 +37,8 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         String title = call.getString("title", "");
         String subtitleText = call.getString("subtitleText", "");
         String kind = call.getString("kind", "mp4");
+        String preferredAudio = call.getString("preferredAudio", "latino");
+        String preferredSubtitle = call.getString("preferredSubtitle", "es");
         JSObject headers = call.getObject("headers");
         JSArray subtitles = call.getArray("subtitles");
         Double initialTimeSec = call.getDouble("initialTimeSec", 0.0);
@@ -46,6 +48,8 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         intent.putExtra("title", title);
         intent.putExtra("subtitleText", subtitleText);
         intent.putExtra("kind", kind);
+        intent.putExtra("preferredAudio", preferredAudio != null ? preferredAudio : "latino");
+        intent.putExtra("preferredSubtitle", preferredSubtitle != null ? preferredSubtitle : "es");
         intent.putExtra("headersJson", headers != null ? headers.toString() : null);
         intent.putExtra("subtitlesJson", subtitles != null ? subtitles.toString() : null);
         intent.putExtra("initialTimeSec", initialTimeSec != null ? initialTimeSec : 0.0);
@@ -64,6 +68,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         double duration = data != null ? data.getDoubleExtra("durationSec", 0.0) : 0.0;
         boolean completed = data != null && data.getBooleanExtra("completed", false);
         boolean hadError = data != null && data.getBooleanExtra("hadError", false);
+        boolean switchSource = data != null && data.getBooleanExtra("switchSource", false);
         String errorMessage = data != null ? data.getStringExtra("errorMessage") : null;
 
         JSObject ret = new JSObject();
@@ -71,6 +76,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         ret.put("duration", duration);
         ret.put("completed", completed);
         ret.put("hadError", hadError);
+        ret.put("switchSource", switchSource);
         if (errorMessage != null) {
             ret.put("errorMessage", errorMessage);
         }

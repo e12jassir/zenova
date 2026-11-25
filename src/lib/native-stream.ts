@@ -349,7 +349,7 @@ function deriveDefaultAddonName(manifestUrl: string, idx: number): string {
 export function getDefaultBuildAddons(): StremioAddonConfig[] {
   const raw = (import.meta.env.VITE_DEFAULT_ADDONS as string | undefined) ?? "";
   return raw
-    .split(",")
+    .split(/,(?=\s*https?:\/\/)|[\n;|]+/i)
     .map((u) => u.trim())
     .filter((u) => u.length > 0)
     .map((manifestUrl, idx) => ({

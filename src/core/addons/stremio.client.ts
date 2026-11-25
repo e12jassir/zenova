@@ -310,6 +310,46 @@ function mapRawStreamToCandidate(
   };
 }
 
+function normalizeAddonBaseUrl(
+  manifestUrl: string,
+  addon: StremioAddonConfig,
+  prefs?: PlaybackPreferences,
+): string {
+  let base = manifestBaseUrl(manifestUrl);
+  const isTorrentio = /^https?:\/\/torrentio\.strem\.fun(?:\/|$)/i.test(base);
+  const isDefaultAddon = addon.id.startsWith("default-addon-");
+  const hasLanguageSegment = base.includes("/language=");
+
+  if (!isTorrentio || (!isDefaultAddon && hasLanguageSegment)) {
+    return base;
+  }
+
+  const audio = prefs?.audio;
+  if (audio === "latino") {
+    if (/\/language=[^/]+/i.test(base)) {
+      if (isDefaultAddon) {
+        base = base.replace(/\/language=[^/]+/i, "/language=latino,spanish");
+      }
+    } else {
+      base = `${base}/language=latino,spanish`;
+    }
+  } else if (audio === "castellano") {
+    if (/\/language=[^/]+/i.test(base)) {
+      if (isDefaultAddon) {
+        base = base.replace(/\/language=[^/]+/i, "/language=spanish,latino");
+      }
+    } else {
+      base = `${base}/language=spanish,latino`;
+    }
+  } else if (audio === "original" || audio === "any") {
+    if (isDefaultAddon) {
+      base = base.replace(/\/language=[^/]+/i, "");
+    }
+  }
+
+  return base.replace(/\/+$/, "");
+}
+
 async function querySingleAddon(
   addon: StremioAddonConfig,
   item: MediaItem,
@@ -318,7 +358,7 @@ async function querySingleAddon(
   streamProxyUrl: string | undefined,
   prefs: PlaybackPreferences,
 ): Promise<PlayableStreamCandidate[]> {
-  const base = manifestBaseUrl(addon.manifestUrl);
+  const base = normalizeAddonBaseUrl(addon.manifestUrl, addon, prefs);
   const endpoint = `${base}/stream/${item.type}/${encodeURIComponent(streamId)}.json`;
 
   const response = await fetch(endpoint, {

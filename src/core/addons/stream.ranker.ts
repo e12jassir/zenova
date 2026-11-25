@@ -18,8 +18,10 @@ const HDR_DV_RE = /dolby.?vision|\bdv\b/i;
 const HDR_10_RE = /hdr10\+?/i;
 const HDR_GENERIC_RE = /\bhdr\b/i;
 
-const LANG_LATINO_RE = /latino|\blat\b|🇲🇽|🇱🇦|\blatin\b|sololatino|lamovie/i;
-const LANG_CASTELLANO_RE = /castellano|español\s*españa|🇪🇸|\besp\b/i;
+const LANG_LATINO_RE =
+  /latino|\blat\b|🇲🇽|🇱🇦|\blatin\b|sololatino|lamovie|cinecalidad|cuevana|pelisplus|esp[-_\s]*lat/i;
+const LANG_CASTELLANO_RE =
+  /castellano|español\s*españa|🇪🇸|\besp\b|mejortorrent|wolfmax4k|dontorrent|newpct|pctmix|pctnew/i;
 const LANG_SPANISH_RE = /\bspanish\b|español/i;
 const LANG_DUAL_RE = /\bdual\b|\bmulti\b/i;
 const LANG_ENGLISH_RE = /\beng\b|\benglish\b|🇺🇸|🇬🇧/i;
@@ -302,15 +304,17 @@ export function scoreStreamCandidate(
 
   const langs = meta.audioLanguages;
   if (prefs.audio === "latino") {
-    if (langs.includes("latino") || langs.includes("spanish")) score += 180;
-    else if (langs.includes("castellano")) score += 70;
-    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 25;
+    if (langs.includes("latino")) score += 420;
+    else if (langs.includes("spanish")) score += 340;
+    else if (langs.includes("castellano")) score += 220;
+    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
   } else if (prefs.audio === "castellano") {
-    if (langs.includes("castellano") || langs.includes("spanish")) score += 180;
-    else if (langs.includes("latino")) score += 70;
-    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 25;
+    if (langs.includes("castellano")) score += 420;
+    else if (langs.includes("spanish")) score += 340;
+    else if (langs.includes("latino")) score += 220;
+    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
   } else if (prefs.audio === "original" && langs.includes("english")) {
-    score += 120;
+    score += 220;
   }
 
   if (meta.isDirectHttp) score += 120;
@@ -330,9 +334,10 @@ export function scoreStreamCandidate(
     if (meta.seeders === 0) {
       score -= 700;
     } else if (typeof meta.seeders === "number") {
-      if (meta.seeders < 5) score -= 260;
-      else if (meta.seeders < 15) score -= 70;
-      else score += Math.min(220, Math.round(Math.log10(meta.seeders + 1) * 80));
+      if (meta.seeders === 1) score -= 260;
+      else if (meta.seeders < 5) score -= 90;
+      else if (meta.seeders < 15) score += 30;
+      else score += Math.min(200, Math.round(Math.log10(meta.seeders + 1) * 75));
     }
     if (typeof meta.sizeBytes === "number" && meta.sizeBytes > 0) {
       const gb = meta.sizeBytes / GB_BYTES;
