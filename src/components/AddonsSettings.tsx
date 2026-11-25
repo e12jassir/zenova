@@ -6,6 +6,7 @@ import {
   normalizeEngineUrl,
   testLocalEngine,
 } from "../core/addons/stremio.client";
+import { canUseAndroidExoPlayer } from "../lib/android-player";
 import { cx } from "../lib/format";
 import { clearNativeStreamCache } from "../lib/native-stream";
 import type {
@@ -368,6 +369,14 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
             ]}
           />
         </Row>
+
+        {canUseAndroidExoPlayer() && engine.kind === "none" && (
+          <div className="px-5 py-4">
+            <div className="rounded-xl border border-match/35 bg-match/15 px-3.5 py-2.5 text-sm font-medium text-match">
+              Motor TorrServer integrado activo en esta APK (127.0.0.1:8090)
+            </div>
+          </div>
+        )}
 
         {engine.kind !== "none" && (
           <div className="space-y-3.5 px-5 py-4">

@@ -29,5 +29,16 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+
+        new Thread(
+            () -> TorrServerManager.ensureRunning(getApplicationContext()),
+            "torrserver-warmup"
+        ).start();
+    }
+
+    @Override
+    public void onDestroy() {
+        TorrServerManager.stop();
+        super.onDestroy();
     }
 }

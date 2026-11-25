@@ -10,10 +10,21 @@ import type {
   PlayableStreamCandidate,
   StreamResolution,
 } from "../core/addons/types";
+import {
+  canUseAndroidExoPlayer,
+  EMBEDDED_TORRSERVER_URL,
+  ensureAndroidTorrServer,
+} from "./android-player";
 import { apiUrl, isNativeApp } from "./api";
 import { resolveJellyfinStream } from "./jellyfin";
 import { getProfileData, useProfileData } from "./store";
-import type { EpisodePointer, MediaItem, ProfileSettings } from "./types";
+import type {
+  EpisodePointer,
+  LocalEngineConfig,
+  MediaItem,
+  ProfileSettings,
+  StremioAddonConfig,
+} from "./types";
 
 /**
  * Cliente del pipeline híbrido de stream directo.
@@ -322,22 +333,62 @@ async function fetchArchiveCandidates(
   }
 }
 
+function getDefaultBuildAddons(): StremioAddonConfig[] {
+  const raw = (import.meta.env.VITE_DEFAULT_ADDONS as string | undefined) ?? "";
+  return raw
+    .split(",")
+    .map((u) => u.trim())
+    .filter((u) => u.length > 0)
+    .map((manifestUrl, idx) => ({
+      id: `default-addon-${idx + 1}`,
+      name: `Addon ${idx + 1}`,
+      manifestUrl,
+      enabled: true,
+      addedAt: 0,
+    }));
+}
+
+function getEffectiveAddons(settings: ProfileSettings): readonly StremioAddonConfig[] {
+  if (settings.addons.length > 0) return settings.addons;
+  return getDefaultBuildAddons();
+}
+
+function getEffectiveLocalEngine(settings: ProfileSettings): {
+  engine: LocalEngineConfig;
+  isEmbeddedAndroid: boolean;
+} {
+  if (canUseAndroidExoPlayer() && settings.localEngine.kind === "none") {
+    return {
+      engine: { kind: "torrserver", url: EMBEDDED_TORRSERVER_URL },
+      isEmbeddedAndroid: true,
+    };
+  }
+  return { engine: settings.localEngine, isEmbeddedAndroid: false };
+}
+
 async function fetchHybridSources(
   item: MediaItem,
   episode: EpisodePointer | undefined,
   settings: ProfileSettings,
 ): Promise<HybridResolvedPayload> {
   const hasJellyfin = Boolean(settings.jellyfin?.url && settings.jellyfin?.apiKey);
+  const effectiveAddons = getEffectiveAddons(settings);
+  const { engine: effectiveEngine, isEmbeddedAndroid } = getEffectiveLocalEngine(settings);
+  const hasEnabledAddons = effectiveAddons.some((a) => a.enabled);
+
+  if (isEmbeddedAndroid && hasEnabledAddons) {
+    await ensureAndroidTorrServer();
+  }
 
   const [jellyfinSource, addonResult, archiveCandidates] = await Promise.all([
     hasJellyfin && settings.jellyfin
       ? resolveJellyfinStream(settings.jellyfin, item, episode)
       : Promise.resolve(null),
     queryStremioAddons(
-      settings.addons,
+      effectiveAddons,
       item,
       episode,
-      settings.localEngine,
+      effectiveEngine,
       settings.streamProxyUrl,
       settings.playbackPrefs,
     ),
@@ -366,10 +417,11 @@ function hybridCacheKeyOf(
   episode: EpisodePointer | undefined,
   settings: ProfileSettings,
 ): string {
-  const enabledAddons = settings.addons
+  const enabledAddons = getEffectiveAddons(settings)
     .filter((a) => a.enabled)
     .map((a) => a.manifestUrl)
     .join(",");
+  const { engine: effectiveEngine } = getEffectiveLocalEngine(settings);
 
   return [
     item.id,
@@ -379,8 +431,8 @@ function hybridCacheKeyOf(
     settings.jellyfin?.url ?? "",
     settings.jellyfin?.apiKey ?? "",
     enabledAddons,
-    settings.localEngine.kind,
-    settings.localEngine.url,
+    effectiveEngine.kind,
+    effectiveEngine.url,
     settings.streamProxyUrl ?? "",
     settings.playbackPrefs.quality,
     settings.playbackPrefs.audio,
@@ -397,13 +449,15 @@ export function useHybridStreams(
   const key = hybridCacheKeyOf(item, episode, settings);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  const effectiveAddons = getEffectiveAddons(settings);
   const hasConfiguredSources = Boolean(
     (settings.jellyfin?.url && settings.jellyfin?.apiKey) ||
-      settings.addons.some((a) => a.enabled),
+      effectiveAddons.some((a) => a.enabled),
   );
   const hasLocalEngine =
-    settings.localEngine.kind !== "none" &&
-    Boolean(settings.localEngine.url?.trim());
+    canUseAndroidExoPlayer() ||
+    (settings.localEngine.kind !== "none" &&
+      Boolean(settings.localEngine.url?.trim()));
 
   const [resolved, setResolved] = useState<HybridResolvedPayload>(() => {
     const hit = hybridCache.get(key);

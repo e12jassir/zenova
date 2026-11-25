@@ -23,12 +23,30 @@ export interface ZenovaNativePlayerPlugin {
   play(options: AndroidPlayOptions): Promise<AndroidPlaybackResult>;
   isTv(): Promise<{ isTv: boolean }>;
   exitApp(): Promise<void>;
+  ensureTorrServer(): Promise<{ running: boolean; url: string }>;
 }
+
+export const EMBEDDED_TORRSERVER_URL = "http://127.0.0.1:8090";
 
 const ZenovaNativePlayer = registerPlugin<ZenovaNativePlayerPlugin>("ZenovaNativePlayer");
 
 export function canUseAndroidExoPlayer(): boolean {
   return isNativeApp() && Capacitor.getPlatform() === "android";
+}
+
+export async function ensureAndroidTorrServer(): Promise<{ running: boolean; url: string }> {
+  if (!canUseAndroidExoPlayer()) {
+    return { running: false, url: EMBEDDED_TORRSERVER_URL };
+  }
+  try {
+    const res = await ZenovaNativePlayer.ensureTorrServer();
+    return {
+      running: Boolean(res?.running),
+      url: res?.url || EMBEDDED_TORRSERVER_URL,
+    };
+  } catch {
+    return { running: false, url: EMBEDDED_TORRSERVER_URL };
+  }
 }
 
 export function playInAndroidExoPlayer(

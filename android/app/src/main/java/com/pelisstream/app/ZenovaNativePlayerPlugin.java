@@ -13,9 +13,12 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "ZenovaNativePlayer")
 public class ZenovaNativePlayerPlugin extends Plugin {
+    private static final ExecutorService TORRSERVER_EXECUTOR = Executors.newSingleThreadExecutor();
 
     @PluginMethod
     public void play(PluginCall call) {
@@ -94,5 +97,17 @@ public class ZenovaNativePlayerPlugin extends Plugin {
             activity.runOnUiThread(activity::finish);
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void ensureTorrServer(PluginCall call) {
+        final Context context = getContext().getApplicationContext();
+        TORRSERVER_EXECUTOR.execute(() -> {
+            boolean ok = TorrServerManager.ensureRunning(context);
+            JSObject ret = new JSObject();
+            ret.put("running", ok);
+            ret.put("url", "http://127.0.0.1:8090");
+            call.resolve(ret);
+        });
     }
 }

@@ -28,3 +28,4 @@ packaging/tizen/certs/*.crt
 *.keystore
 *.jks
 .env*
+android/app/src/main/jniLibs/
