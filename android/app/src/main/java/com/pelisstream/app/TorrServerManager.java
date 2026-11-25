@@ -4,10 +4,12 @@ import android.content.Context;
 import android.util.Log;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Manages the embedded libtorrserver.so daemon process on 127.0.0.1:8090.
@@ -49,12 +51,18 @@ public final class TorrServerManager {
         }
 
         try {
+            File configFile = new File(dataDir, "config.yaml");
+            String configYaml = "port: 8090\npath: \"" + dataDir.getAbsolutePath() + "\"\n";
+            try (FileOutputStream fos = new FileOutputStream(configFile)) {
+                fos.write(configYaml.getBytes(StandardCharsets.UTF_8));
+            }
+
             ProcessBuilder pb = new ProcessBuilder(
                 bin.getAbsolutePath(),
-                "--port", "8090",
-                "--path", dataDir.getAbsolutePath()
-            );
-            pb.redirectErrorStream(true);
+                "-c", configFile.getAbsolutePath()
+            )
+                .directory(dataDir)
+                .redirectErrorStream(true);
             process = pb.start();
             startLogDrainThread(process);
         } catch (IOException e) {
