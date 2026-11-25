@@ -6,6 +6,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,15 +31,24 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -51,6 +62,21 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private PlayerView playerView;
     private LinearLayout topBar;
     private View loadingOverlay;
+    private TextView loadingText;
+
+    private final Handler statusHandler = new Handler(Looper.getMainLooper());
+    private ExecutorService statusExecutor;
+    private boolean statusPolling = false;
+    private final Runnable statusPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!statusPolling || isDestroyed() || isFinishing()) return;
+            if (loadingOverlay != null && loadingOverlay.getVisibility() == View.VISIBLE) {
+                pollTorrServerStatusOnce();
+                statusHandler.postDelayed(this, 1200L);
+            }
+        }
+    };
 
     private String playbackUrl;
     private String playbackKind;
@@ -82,8 +108,18 @@ public class ExoPlayerActivity extends AppCompatActivity {
         FrameLayout root = findViewById(R.id.exo_root);
         playerView = findViewById(R.id.exo_player_view);
         loadingOverlay = findViewById(R.id.exo_loading_overlay);
+        loadingText = findViewById(R.id.exo_loading_text);
+
+        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+        View internalBuffering = playerView.findViewById(androidx.media3.ui.R.id.exo_buffering);
+        if (internalBuffering != null) {
+            internalBuffering.setVisibility(View.GONE);
+        }
+        playerView.setUseController(false);
+        playerView.hideController();
 
         topBar = buildTopOverlay(title, subtitleText);
+        topBar.setVisibility(View.VISIBLE);
         root.addView(topBar);
 
         playerView.setControllerVisibilityListener(
@@ -100,8 +136,8 @@ public class ExoPlayerActivity extends AppCompatActivity {
         DefaultHttpDataSource.Factory dataSourceFactory = new DefaultHttpDataSource.Factory()
             .setUserAgent(DEFAULT_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000);
+            .setConnectTimeoutMs(25_000)
+            .setReadTimeoutMs(30_000);
 
         Map<String, String> headers = parseHeaders(headersJson);
         if (!headers.isEmpty()) {
@@ -110,7 +146,12 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
         subtitleConfigs = parseSubtitles(subtitlesJson);
 
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_200, 2_500)
+            .build();
+
         player = new ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
             .build();
 
@@ -136,9 +177,16 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
             @Override
             public void onPlaybackStateChanged(int playbackState) {
-                loadingOverlay.setVisibility(
-                    playbackState == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE
-                );
+                boolean buffering = playbackState == Player.STATE_BUFFERING;
+                loadingOverlay.setVisibility(buffering ? View.VISIBLE : View.GONE);
+                if (buffering) {
+                    startStatusPollingIfLocal();
+                } else {
+                    stopStatusPolling();
+                }
+                if (playbackState == Player.STATE_READY) {
+                    playerView.setUseController(true);
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     completed = true;
                     finishWithResult();
@@ -147,11 +195,17 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
             @Override
             public void onRenderedFirstFrame() {
+                stopStatusPolling();
                 loadingOverlay.setVisibility(View.GONE);
+                playerView.setUseController(true);
             }
         });
 
         playerView.setPlayer(player);
+        if (playbackUrl.startsWith("http://127.0.0.1:8090") && loadingText != null) {
+            loadingText.setText("Conectando P2P…");
+            startStatusPollingIfLocal();
+        }
         player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
 
         if (initialTimeSec > 10.0) {
@@ -388,11 +442,92 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        stopStatusPolling();
+        if (statusExecutor != null) {
+            statusExecutor.shutdownNow();
+            statusExecutor = null;
+        }
         super.onDestroy();
         if (player != null) {
             player.release();
             player = null;
         }
+    }
+
+    private void startStatusPollingIfLocal() {
+        if (playbackUrl == null || !playbackUrl.startsWith("http://127.0.0.1:8090")) return;
+        if (statusPolling) return;
+        if (statusExecutor == null) {
+            statusExecutor = Executors.newSingleThreadExecutor();
+        }
+        statusPolling = true;
+        statusHandler.removeCallbacks(statusPollRunnable);
+        statusHandler.postDelayed(statusPollRunnable, 500L);
+    }
+
+    private void stopStatusPolling() {
+        statusPolling = false;
+        statusHandler.removeCallbacks(statusPollRunnable);
+    }
+
+    private void pollTorrServerStatusOnce() {
+        if (statusExecutor == null || statusExecutor.isShutdown()) return;
+        statusExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("http://127.0.0.1:8090/torrents");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(800);
+                conn.setReadTimeout(800);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write("{\"action\":\"list\"}".getBytes(StandardCharsets.UTF_8));
+                }
+                if (conn.getResponseCode() != 200) return;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+                JSONArray list = new JSONArray(sb.toString());
+                if (list.length() == 0) return;
+                JSONObject active = null;
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject obj = list.optJSONObject(i);
+                    if (obj == null) continue;
+                    int stat = obj.optInt("stat", 0);
+                    if (stat >= 2 && stat <= 4) {
+                        active = obj;
+                        break;
+                    }
+                }
+                if (active == null) active = list.optJSONObject(0);
+                if (active == null) return;
+
+                int seeds = active.optInt("connected_seeders", 0);
+                int peers = active.optInt("active_peers", 0);
+                double speedBytes = active.optDouble("download_speed", 0.0);
+                String speedLabel = speedBytes >= 1048576.0
+                    ? String.format(Locale.US, "%.1f MB/s", speedBytes / 1048576.0)
+                    : String.format(Locale.US, "%d KB/s", Math.round(speedBytes / 1024.0));
+                int shownPeers = seeds > 0 ? seeds : peers;
+                String label = shownPeers > 0
+                    ? String.format(Locale.US, "Cargando video… %d seeds · %s", shownPeers, speedLabel)
+                    : "Buscando peers P2P…";
+                runOnUiThread(() -> {
+                    if (loadingText != null && loadingOverlay.getVisibility() == View.VISIBLE) {
+                        loadingText.setText(label);
+                    }
+                });
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
     }
 
     private int dp(int value) {

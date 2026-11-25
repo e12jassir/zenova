@@ -53,9 +53,25 @@ function isBackKey(e: KeyboardEvent): boolean {
 }
 
 function isVisible(el: HTMLElement): boolean {
-  if (el.offsetParent === null && getComputedStyle(el).position !== "fixed") return false;
+  const style = getComputedStyle(el);
+  if (el.offsetParent === null && style.position !== "fixed") return false;
+  if (style.visibility === "hidden" || style.pointerEvents === "none") return false;
+  if (Number.parseFloat(style.opacity || "1") <= 0.05) return false;
+  if (el.closest('[aria-hidden="true"]')) return false;
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
+}
+
+function isInsideFixedChrome(el: HTMLElement, scope: ParentNode): boolean {
+  let node: HTMLElement | null = el;
+  while (node && node !== document.body && node !== scope) {
+    const pos = getComputedStyle(node).position;
+    if (pos === "fixed" && node.getAttribute("role") !== "dialog") {
+      return true;
+    }
+    node = node.parentElement;
+  }
+  return false;
 }
 
 function getActiveScope(): ParentNode {
@@ -68,10 +84,16 @@ function getFocusableElements(scope: ParentNode): HTMLElement[] {
   return Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible);
 }
 
-function findNextElement(current: HTMLElement, candidates: HTMLElement[], dir: Direction): HTMLElement | null {
+function findNextElement(
+  current: HTMLElement,
+  candidates: HTMLElement[],
+  dir: Direction,
+  constrainToViewportX = false,
+): HTMLElement | null {
   const cur = current.getBoundingClientRect();
   const cx = cur.left + cur.width / 2;
   const cy = cur.top + cur.height / 2;
+  const vw = window.innerWidth;
 
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
@@ -89,24 +111,34 @@ function findNextElement(current: HTMLElement, candidates: HTMLElement[], dir: D
 
     if (dir === "right") {
       if (dx <= 4) continue;
+      const vOverlap = Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top);
+      const maxH = Math.max(cur.height, r.height);
+      if (vOverlap <= 0 && Math.abs(dy) > maxH * 0.65) continue;
       primary = dx;
       secondary = Math.abs(dy);
     } else if (dir === "left") {
       if (dx >= -4) continue;
+      const vOverlap = Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top);
+      const maxH = Math.max(cur.height, r.height);
+      if (vOverlap <= 0 && Math.abs(dy) > maxH * 0.65) continue;
       primary = -dx;
       secondary = Math.abs(dy);
     } else if (dir === "down") {
-      if (dy <= 4) continue;
+      const tolerance = Math.min(cur.height, r.height) * 0.35;
+      if (r.top < cur.bottom - tolerance || dy <= 16) continue;
+      if (constrainToViewportX && (ex < 0 || ex > vw)) continue;
       primary = dy;
       secondary = Math.abs(dx);
     } else if (dir === "up") {
-      if (dy >= -4) continue;
+      const tolerance = Math.min(cur.height, r.height) * 0.35;
+      if (r.bottom > cur.top + tolerance || dy >= -16) continue;
+      if (constrainToViewportX && (ex < 0 || ex > vw)) continue;
       primary = -dy;
       secondary = Math.abs(dx);
     }
 
-    // Weight perpendicular offset so elements aligned in the same row/column win
-    const score = primary + secondary * 2.5;
+    const weight = dir === "up" || dir === "down" ? 2.8 : 2.5;
+    const score = primary + secondary * weight;
     if (score < bestScore) {
       bestScore = score;
       best = el;
@@ -123,6 +155,7 @@ function findNextElement(current: HTMLElement, candidates: HTMLElement[], dir: D
 export function useTvNavigation() {
   const route = useRoute();
   const lastBackAtRef = useRef(0);
+  const lastNavAtRef = useRef(0);
 
   useEffect(() => {
     const onPointerOrTouch = () => {
@@ -232,16 +265,121 @@ export function useTvNavigation() {
 
       e.preventDefault();
 
+      const now = Date.now();
+      if (e.repeat && now - lastNavAtRef.current < 75) {
+        return;
+      }
+      const prevNavAt = lastNavAtRef.current;
+      lastNavAtRef.current = now;
+      const isRapid = e.repeat || now - prevNavAt < 180;
+
       if (!active || !candidates.includes(active)) {
-        candidates[0].focus({ preventScroll: false });
-        candidates[0].scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+        candidates[0].focus({ preventScroll: true });
+        candidates[0].scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
         return;
       }
 
-      const next = findNextElement(active, candidates, dir);
+      const fixedCandidates: HTMLElement[] = [];
+      const contentCandidates: HTMLElement[] = [];
+      for (const candidate of candidates) {
+        if (isInsideFixedChrome(candidate, scope)) {
+          fixedCandidates.push(candidate);
+        } else {
+          contentCandidates.push(candidate);
+        }
+      }
+
+      const activeInFixed = isInsideFixedChrome(active, scope);
+      const activeRail = active.closest(".rail-track");
+      const cur = active.getBoundingClientRect();
+      let next: HTMLElement | null = null;
+
+      if (!activeInFixed) {
+        if (dir === "down") {
+          next = findNextElement(active, contentCandidates, "down", true)
+            ?? findNextElement(active, contentCandidates, "down", false);
+        } else if (dir === "up") {
+          next = findNextElement(active, contentCandidates, "up", true)
+            ?? findNextElement(active, contentCandidates, "up", false);
+          if (!next) {
+            const topChrome = fixedCandidates.filter(
+              (c) => c.getBoundingClientRect().bottom <= cur.top + 8,
+            );
+            next = findNextElement(active, topChrome, "up", false);
+          }
+        } else if (dir === "right") {
+          const pool = activeRail
+            ? contentCandidates.filter((c) => activeRail.contains(c))
+            : contentCandidates;
+          next = findNextElement(active, pool, "right", false);
+        } else if (dir === "left") {
+          const railPool = activeRail
+            ? contentCandidates.filter((c) => activeRail.contains(c))
+            : contentCandidates;
+          next = findNextElement(active, railPool, "left", false);
+          if (!next && activeRail) {
+            next = findNextElement(active, contentCandidates, "left", false);
+          }
+          if (!next) {
+            const leftChrome = fixedCandidates.filter(
+              (c) => c.getBoundingClientRect().right <= cur.left + 8,
+            );
+            next = findNextElement(active, leftChrome, "left", false);
+          }
+        }
+      } else {
+        const isSidebarItem = cur.left < 160 && Boolean(active.closest("aside, nav"));
+        if (dir === "up" || dir === "down") {
+          if (isSidebarItem) {
+            const cx = cur.left + cur.width / 2;
+            const colChrome = fixedCandidates.filter((c) => {
+              const r = c.getBoundingClientRect();
+              return Math.abs(r.left + r.width / 2 - cx) < 120;
+            });
+            next = findNextElement(active, colChrome, dir, false);
+          } else if (dir === "down") {
+            const belowContent = contentCandidates.filter(
+              (c) => c.getBoundingClientRect().top >= cur.bottom - 12,
+            );
+            next = findNextElement(active, belowContent, "down", true)
+              ?? findNextElement(active, contentCandidates, "down", false);
+          } else {
+            next = findNextElement(active, fixedCandidates, "up", false);
+          }
+        } else if (dir === "right" && isSidebarItem) {
+          const vh = window.innerHeight;
+          const visibleRight = contentCandidates.filter((c) => {
+            const r = c.getBoundingClientRect();
+            return r.left >= cur.right - 4 && r.top >= 0 && r.top < vh;
+          });
+          next = findNextElement(active, visibleRight, "right", false)
+            ?? findNextElement(active, contentCandidates, "right", false);
+        } else {
+          next = findNextElement(active, fixedCandidates, dir, false);
+          if (!next && dir === "right") {
+            next = findNextElement(active, contentCandidates, "right", false);
+          }
+        }
+      }
+
       if (next) {
-        next.focus({ preventScroll: false });
-        next.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+        next.focus({ preventScroll: true });
+        if (dir === "left" || dir === "right") {
+          next.scrollIntoView({
+            block: "nearest",
+            inline: "center",
+            behavior: isRapid ? "auto" : "smooth",
+          });
+        } else {
+          const r = next.getBoundingClientRect();
+          if (r.top < 96 || r.bottom > window.innerHeight - 64) {
+            next.scrollIntoView({
+              block: isRapid ? "nearest" : "center",
+              inline: "nearest",
+              behavior: isRapid ? "auto" : "smooth",
+            });
+          }
+        }
       }
     };
 

@@ -333,7 +333,20 @@ async function fetchArchiveCandidates(
   }
 }
 
-function getDefaultBuildAddons(): StremioAddonConfig[] {
+function deriveDefaultAddonName(manifestUrl: string, idx: number): string {
+  const lower = manifestUrl.toLowerCase();
+  if (lower.includes("torrentio")) return "Torrentio";
+  try {
+    const host = new URL(manifestUrl).hostname.replace(/^www\./i, "");
+    const label = host.split(".")[0];
+    if (label) return label.charAt(0).toUpperCase() + label.slice(1);
+  } catch {
+    // Ignore invalid URL and use fallback name
+  }
+  return `Addon ${idx + 1}`;
+}
+
+export function getDefaultBuildAddons(): StremioAddonConfig[] {
   const raw = (import.meta.env.VITE_DEFAULT_ADDONS as string | undefined) ?? "";
   return raw
     .split(",")
@@ -341,8 +354,9 @@ function getDefaultBuildAddons(): StremioAddonConfig[] {
     .filter((u) => u.length > 0)
     .map((manifestUrl, idx) => ({
       id: `default-addon-${idx + 1}`,
-      name: `Addon ${idx + 1}`,
+      name: deriveDefaultAddonName(manifestUrl, idx),
       manifestUrl,
+      description: "Preinstalado en esta APK · Listo para reproducir",
       enabled: true,
       addedAt: 0,
     }));
@@ -376,10 +390,6 @@ async function fetchHybridSources(
   const { engine: effectiveEngine, isEmbeddedAndroid } = getEffectiveLocalEngine(settings);
   const hasEnabledAddons = effectiveAddons.some((a) => a.enabled);
 
-  if (isEmbeddedAndroid && hasEnabledAddons) {
-    await ensureAndroidTorrServer();
-  }
-
   const [jellyfinSource, addonResult, archiveCandidates] = await Promise.all([
     hasJellyfin && settings.jellyfin
       ? resolveJellyfinStream(settings.jellyfin, item, episode)
@@ -393,6 +403,7 @@ async function fetchHybridSources(
       settings.playbackPrefs,
     ),
     fetchArchiveCandidates(item, settings),
+    isEmbeddedAndroid && hasEnabledAddons ? ensureAndroidTorrServer() : Promise.resolve(null),
   ]);
 
   const all: PlayableStreamCandidate[] = [];

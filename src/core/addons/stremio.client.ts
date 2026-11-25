@@ -21,6 +21,14 @@ import type {
 const MANIFEST_TIMEOUT_MS = 12000;
 const ENGINE_TEST_TIMEOUT_MS = 4000;
 const STREAM_QUERY_TIMEOUT_MS = 15000;
+const FALLBACK_TRACKERS = [
+  "udp://tracker.opentrackr.org:1337/announce",
+  "udp://open.stealth.si:80/announce",
+  "udp://tracker.torrent.eu.org:451/announce",
+  "udp://open.demonii.com:1337/announce",
+  "udp://exodus.desync.com:6969/announce",
+  "udp://tracker.bittor.pw:1337/announce",
+] as const;
 
 interface StremioStreamResponse {
   streams?: StremioRawStream[];
@@ -117,6 +125,7 @@ export function resolveLocalEngineUrl(
   infoHash: string,
   fileIdx?: number,
   title?: string,
+  sources?: readonly string[],
 ): string | null {
   if (engine.kind === "none") return null;
   const base = normalizeEngineUrl(engine.url);
@@ -128,8 +137,24 @@ export function resolveLocalEngineUrl(
     return `${base}/${encodeURIComponent(hash)}/${idx}`;
   }
   if (engine.kind === "torrserver") {
-    const label = title?.trim() || hash;
-    return `${base}/stream/${encodeURIComponent(label)}?link=${encodeURIComponent(hash)}&index=${idx + 1}&play`;
+    const cleanedTitle = title?.trim().replace(/[/\\]+/g, " ") || "";
+    const safeLabel = cleanedTitle || `${hash}.mkv`;
+    const extractedTrackers: string[] = [];
+    if (Array.isArray(sources)) {
+      for (const src of sources) {
+        if (typeof src === "string" && src.startsWith("tracker:")) {
+          const tracker = src.slice("tracker:".length).trim();
+          if (tracker && !extractedTrackers.includes(tracker)) {
+            extractedTrackers.push(tracker);
+            if (extractedTrackers.length >= 12) break;
+          }
+        }
+      }
+    }
+    const trackers = extractedTrackers.length > 0 ? extractedTrackers : FALLBACK_TRACKERS;
+    const trParams = trackers.map((tr) => `&tr=${encodeURIComponent(tr)}`).join("");
+    const magnet = `magnet:?xt=urn:btih:${encodeURIComponent(hash)}&dn=${encodeURIComponent(safeLabel)}${trParams}`;
+    return `${base}/stream/${encodeURIComponent(safeLabel)}?link=${encodeURIComponent(magnet)}&index=${idx + 1}&play`;
   }
   return null;
 }
@@ -234,6 +259,7 @@ function mapRawStreamToCandidate(
       infoHash,
       raw.fileIdx,
       raw.behaviorHints?.filename || item.title,
+      raw.sources,
     );
   }
 

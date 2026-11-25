@@ -8,7 +8,7 @@ import {
 } from "../core/addons/stremio.client";
 import { canUseAndroidExoPlayer } from "../lib/android-player";
 import { cx } from "../lib/format";
-import { clearNativeStreamCache } from "../lib/native-stream";
+import { clearNativeStreamCache, getDefaultBuildAddons } from "../lib/native-stream";
 import type {
   LocalEngineConfig,
   LocalEngineKind,
@@ -45,6 +45,7 @@ const DEFAULT_ENGINE: LocalEngineConfig = {
 
 export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
   const addons = settings.addons ?? [];
+  const defaultAddons = addons.length === 0 ? getDefaultBuildAddons() : [];
   const prefs = settings.playbackPrefs ?? DEFAULT_PLAYBACK_PREFS;
   const engine = settings.localEngine ?? DEFAULT_ENGINE;
 
@@ -249,14 +250,44 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
         </div>
 
         {addons.length === 0 ? (
-          <div className="px-5 py-6 text-sm leading-relaxed text-muted">
-            No hay addons instalados todavía. Pega cualquier URL de addon compatible con Stremio (
-            <code className="rounded bg-white/[0.08] px-1.5 py-0.5 text-xs text-fg">
-              manifest.json
-            </code>
-            ) para habilitar fuentes externas y se sincronizará en todos tus dispositivos a través
-            de tu cuenta de Zenova.
-          </div>
+          defaultAddons.length > 0 ? (
+            <div className="divide-y divide-line">
+              {defaultAddons.map((addon) => (
+                <div
+                  key={addon.id}
+                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                    <AddonLogo logo={addon.logo} name={addon.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-bold text-fg">{addon.name}</span>
+                        <span className="rounded-full bg-match/20 px-2.5 py-0.5 text-[11px] font-bold text-match">
+                          Integrado · Activo
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-sm text-muted">
+                        {addon.description || addon.manifestUrl}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <div className="px-5 py-3 text-xs leading-relaxed text-muted">
+                Activo automáticamente en esta APK sin configuración adicional. Si agregas addons
+                propios arriba, tus addons personalizados pasarán a usarse en su lugar.
+              </div>
+            </div>
+          ) : (
+            <div className="px-5 py-6 text-sm leading-relaxed text-muted">
+              No hay addons instalados todavía. Pega cualquier URL de addon compatible con Stremio (
+              <code className="rounded bg-white/[0.08] px-1.5 py-0.5 text-xs text-fg">
+                manifest.json
+              </code>
+              ) para habilitar fuentes externas y se sincronizará en todos tus dispositivos a través
+              de tu cuenta de Zenova.
+            </div>
+          )
         ) : (
           <div className="divide-y divide-line">
             {addons.map((addon) => (

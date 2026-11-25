@@ -58,6 +58,8 @@ export interface ParsedStreamMetadata {
   container?: StreamContainer;
   isRemuxOrSurround?: boolean;
   hasProxyHeaders?: boolean;
+  hasForeignNonEs?: boolean;
+  isMegaPack?: boolean;
 }
 
 export interface PlayableStreamCandidate {

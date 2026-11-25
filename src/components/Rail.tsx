@@ -142,6 +142,7 @@ export function Rail({
 function Arrow({ dir, onClick }: { dir: 1 | -1; onClick: () => void }) {
   return (
     <motion.button
+      tabIndex={-1}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

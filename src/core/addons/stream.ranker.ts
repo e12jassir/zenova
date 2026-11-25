@@ -23,6 +23,10 @@ const LANG_CASTELLANO_RE = /castellano|español\s*españa|🇪🇸|\besp\b/i;
 const LANG_SPANISH_RE = /\bspanish\b|español/i;
 const LANG_DUAL_RE = /\bdual\b|\bmulti\b/i;
 const LANG_ENGLISH_RE = /\beng\b|\benglish\b|🇺🇸|🇬🇧/i;
+const FOREIGN_NON_ES_RE =
+  /🇵🇹|🇧🇷|🇫🇷|🇷🇺|🇩🇪|🇮🇹|🇵🇱|🇺🇦|🇹🇷|🇮🇳|🇯🇵|🇰🇷|comandotorrents|bludv|vacatorrent|rutracker|rutor|torrent9/i;
+const MEGA_PACK_RE =
+  /\b(complete|completa|1ª?\s*a\s*\d+|s01[-\s]*s0\d|season\s*1[-\s]*\d|temporada\s*completa)\b/i;
 
 const REMUX_SURROUND_RE = /\b(remux|truehd|dts(?:-hd)?|ddp\s*5\.1|ddp\s*7\.1|ac3)\b/i;
 
@@ -165,6 +169,8 @@ export function parseStreamMetadata(raw: StremioRawStream): ParsedStreamMetadata
     container: detectContainer(raw, text),
     isRemuxOrSurround: REMUX_SURROUND_RE.test(text),
     hasProxyHeaders: Boolean(proxyHeaders && Object.keys(proxyHeaders).length > 0),
+    hasForeignNonEs: FOREIGN_NON_ES_RE.test(audioText),
+    isMegaPack: MEGA_PACK_RE.test(text),
   };
 }
 
@@ -295,16 +301,14 @@ export function scoreStreamCandidate(
   score += RESOLUTION_SCORES[prefs.quality]?.[meta.resolution] ?? 0;
 
   const langs = meta.audioLanguages;
-  if (
-    prefs.audio === "latino" &&
-    (langs.includes("latino") || langs.includes("spanish") || langs.includes("dual"))
-  ) {
-    score += 180;
-  } else if (
-    prefs.audio === "castellano" &&
-    (langs.includes("castellano") || langs.includes("spanish") || langs.includes("dual"))
-  ) {
-    score += 180;
+  if (prefs.audio === "latino") {
+    if (langs.includes("latino") || langs.includes("spanish")) score += 180;
+    else if (langs.includes("castellano")) score += 70;
+    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 25;
+  } else if (prefs.audio === "castellano") {
+    if (langs.includes("castellano") || langs.includes("spanish")) score += 180;
+    else if (langs.includes("latino")) score += 70;
+    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 25;
   } else if (prefs.audio === "original" && langs.includes("english")) {
     score += 120;
   }
@@ -322,7 +326,24 @@ export function scoreStreamCandidate(
     if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
   }
 
-  if (typeof meta.seeders === "number" && meta.seeders > 0) {
+  if (!meta.isDirectHttp) {
+    if (meta.seeders === 0) {
+      score -= 700;
+    } else if (typeof meta.seeders === "number") {
+      if (meta.seeders < 5) score -= 260;
+      else if (meta.seeders < 15) score -= 70;
+      else score += Math.min(220, Math.round(Math.log10(meta.seeders + 1) * 80));
+    }
+    if (typeof meta.sizeBytes === "number" && meta.sizeBytes > 0) {
+      const gb = meta.sizeBytes / GB_BYTES;
+      if (gb <= 6) score += 90;
+      else if (gb <= 14) score += 40;
+      else if (gb <= 25) score -= 40;
+      else score -= 180;
+    }
+    if (meta.isRemuxOrSurround) score -= 90;
+    if (meta.isMegaPack) score -= 60;
+  } else if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
   }
   if (meta.codec === "x264") score += 25;
