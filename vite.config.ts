@@ -8,7 +8,7 @@ import path from 'node:path';
  * prevents opaque-origin CORS failures when packaged for Smart TVs.
  */
 const stripCrossOriginForTv = (): Plugin => ({
-  name: 'pelisstream:strip-crossorigin',
+  name: 'zenova:strip-crossorigin',
   apply: 'build',
   transformIndexHtml: {
     order: 'post',

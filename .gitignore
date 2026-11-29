@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-packages/
 .atl/
+.codegraph/
 .design-engine/
 .DS_Store
 *.log

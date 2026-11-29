@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { createStore, useStore } from "./createStore";
 import type {
   EpisodePointer,
@@ -8,8 +9,14 @@ import type {
   Rating,
 } from "./types";
 import { episodeKey } from "./types";
+import {
+  isValidUniverseId,
+  normalizeUniverseId,
+  resolveProfileAtmosphere,
+  type ResolvedAtmosphere,
+} from "./universes";
 
-const STORAGE_KEY = "pelisstream:v3";
+const STORAGE_KEY = "zenova:v3";
 const DEFAULT_PROFILE_IDS = new Set([
   "p-main",
   "p-gaby",
@@ -30,6 +37,7 @@ export const DEFAULT_SETTINGS: ProfileSettings = {
   subtitles: "off",
   playbackRate: 1,
   theme: "ember",
+  followUniverseTheme: true,
   addons: [],
   localEngine: { kind: "none", url: "http://127.0.0.1:11470" },
   playbackPrefs: {
@@ -81,6 +89,24 @@ export function normalizeCloudState(raw: unknown): CloudState {
   const data: Record<string, ProfileData> = {};
 
   for (const p of profiles) {
+    if (typeof p.avatarImage === "string") {
+      const validImg =
+        /^data:image\/(webp|jpeg|png);base64,/i.test(p.avatarImage) && p.avatarImage.length <= 65_536;
+      if (!validImg) {
+        delete p.avatarImage;
+      }
+    }
+    if (p.universeId !== undefined) {
+      const normalizedUniverse =
+        typeof p.universeId === "string" && /^[a-z0-9-]{2,40}$/.test(p.universeId)
+          ? normalizeUniverseId(p.universeId)
+          : undefined;
+      if (normalizedUniverse && isValidUniverseId(normalizedUniverse)) {
+        p.universeId = normalizedUniverse;
+      } else {
+        delete p.universeId;
+      }
+    }
     const d = rawData[p.id] ?? emptyData(p.kids);
     const rawSettings = (d.settings ?? {}) as Partial<ProfileSettings> & Record<string, unknown>;
     const { preferredProvider: _legacyProvider, ...cleanSettings } = rawSettings;
@@ -91,6 +117,7 @@ export function normalizeCloudState(raw: unknown): CloudState {
       settings: {
         ...DEFAULT_SETTINGS,
         ...cleanSettings,
+        followUniverseTheme: rawSettings.followUniverseTheme !== false,
         addons: Array.isArray(rawSettings.addons) ? rawSettings.addons : [],
         localEngine: {
           ...DEFAULT_SETTINGS.localEngine,
@@ -175,11 +202,35 @@ lastData = appStore.get().data;
 /* ------------------------------ selectors ------------------------------ */
 
 export const useProfiles = () => useStore(appStore, (s) => s.profiles);
+export const useProfileThemes = (): Record<string, ProfileSettings["theme"]> => {
+  const profiles = useStore(appStore, (s) => s.profiles);
+  const data = useStore(appStore, (s) => s.data);
+  return useMemo(() => {
+    const out: Record<string, ProfileSettings["theme"]> = {};
+    for (const p of profiles) {
+      out[p.id] = data[p.id]?.settings?.theme ?? DEFAULT_SETTINGS.theme;
+    }
+    return out;
+  }, [profiles, data]);
+};
+export const useProfileAtmospheres = (): Record<string, ResolvedAtmosphere> => {
+  const profiles = useStore(appStore, (s) => s.profiles);
+  const data = useStore(appStore, (s) => s.data);
+  return useMemo(() => {
+    const out: Record<string, ResolvedAtmosphere> = {};
+    for (const p of profiles) {
+      out[p.id] = resolveProfileAtmosphere(p, data[p.id]?.settings);
+    }
+    return out;
+  }, [profiles, data]);
+};
 export const useActiveProfile = () =>
   useStore(appStore, (s) => s.profiles.find((p) => p.id === s.activeProfileId) ?? null);
 export const useProfileData = () =>
   useStore(appStore, (s) => (s.activeProfileId ? s.data[s.activeProfileId] : undefined)) ??
   FALLBACK;
+export const useProfileDataMap = (profileId?: string) =>
+  useStore(appStore, (s) => (profileId ? s.data[profileId] : undefined));
 export const useSettings = () => useProfileData().settings;
 const FALLBACK = emptyData();
 
@@ -318,6 +369,49 @@ export const actions = {
   },
   updateSettings(patch: Partial<ProfileSettings>) {
     updateData((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
+  },
+  setProfileTheme(
+    profileId: string,
+    theme: ProfileSettings["theme"],
+    followUniverseTheme?: boolean,
+  ) {
+    appStore.set((s) => {
+      const profile = s.profiles.find((p) => p.id === profileId);
+      const current = s.data[profileId] ?? emptyData(profile?.kids ?? false);
+      return {
+        ...s,
+        data: {
+          ...s.data,
+          [profileId]: {
+            ...current,
+            settings: {
+              ...current.settings,
+              theme,
+              ...(followUniverseTheme === undefined ? {} : { followUniverseTheme }),
+            },
+          },
+        },
+      };
+    });
+  },
+  setProfileUniverseTheme(profileId: string, followUniverseTheme: boolean) {
+    appStore.set((s) => {
+      const profile = s.profiles.find((p) => p.id === profileId);
+      const current = s.data[profileId] ?? emptyData(profile?.kids ?? false);
+      return {
+        ...s,
+        data: {
+          ...s.data,
+          [profileId]: {
+            ...current,
+            settings: {
+              ...current.settings,
+              followUniverseTheme,
+            },
+          },
+        },
+      };
+    });
   },
   clearHistory() {
     updateData((d) => ({ ...d, history: {}, progress: {}, watchedEpisodes: {} }));

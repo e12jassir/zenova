@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { cloudActions } from "../lib/cloud";
 import { ui } from "../lib/ui";
 
@@ -23,6 +23,8 @@ export function CloudAuthForm({
   const [showPass, setShowPass] = useState(false);
   const [internalLoading, setInternalLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const userHintId = useId();
+  const errorId = useId();
 
   const isBusy = loading ?? internalLoading;
   const setBusy = (next: boolean) => {
@@ -67,12 +69,14 @@ export function CloudAuthForm({
           autoComplete="username"
           value={username}
           maxLength={24}
+          aria-invalid={username.length > 0 && !userValid}
+          aria-describedby={username.length > 0 && !userValid ? userHintId : undefined}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="Nombre de usuario"
-          className="w-full rounded-xl border border-white/10 bg-white/[0.07] px-4 py-3.5 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-white/50 focus:bg-white/[0.11]"
+          className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent focus:bg-surface-hi"
         />
         {username.length > 0 && !userValid && (
-          <span className="mt-1.5 block text-xs text-muted">
+          <span id={userHintId} className="mt-1.5 block text-xs text-muted">
             3 a 24 caracteres: letras, números, punto, guion o guion bajo.
           </span>
         )}
@@ -88,15 +92,17 @@ export function CloudAuthForm({
             autoComplete={mode === "register" ? "new-password" : "current-password"}
             value={password}
             maxLength={128}
+            aria-invalid={Boolean(error) || (password.length > 0 && !passValid)}
+            aria-describedby={error ? errorId : undefined}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Mínimo 6 caracteres"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.07] px-4 py-3.5 pr-12 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-white/50 focus:bg-white/[0.11]"
+            className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 pr-12 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent focus:bg-surface-hi"
           />
           <button
             type="button"
             onClick={() => setShowPass((v) => !v)}
             aria-label={showPass ? "Ocultar contraseña" : "Ver contraseña"}
-            className="absolute top-1/2 right-3 -translate-y-1/2 rounded-lg p-1.5 text-muted transition hover:text-fg"
+            className="absolute top-1/2 right-2 flex size-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition hover:text-fg"
           >
             {showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
@@ -104,7 +110,11 @@ export function CloudAuthForm({
       </label>
 
       {error && (
-        <div className="rounded-xl border border-danger/35 bg-danger/15 px-4 py-3 text-sm font-medium text-danger">
+        <div
+          id={errorId}
+          role="alert"
+          className="rounded-xl border border-danger/35 bg-danger/15 px-4 py-3 text-sm font-medium text-danger"
+        >
           {error}
         </div>
       )}

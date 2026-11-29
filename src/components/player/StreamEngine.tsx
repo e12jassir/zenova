@@ -27,7 +27,8 @@ import {
 } from "../../lib/android-player";
 import { cx } from "../../lib/format";
 import type { HybridStreamsState } from "../../lib/native-stream";
-import { actions, getProfileData } from "../../lib/store";
+import { actions, appStore, getProfileData } from "../../lib/store";
+import { resolveProfileAtmosphere } from "../../lib/universes";
 import type { Episode, EpisodePointer, MediaItem } from "../../lib/types";
 import { NativePlayer } from "../NativePlayer";
 import { SmartImage } from "../SmartImage";
@@ -140,6 +141,8 @@ export function StreamEngine({
       const rawHeaders = (source as CandidateWithHeaders).requestHeaders;
       const headers = rawHeaders ? { ...rawHeaders } : undefined;
       const { settings } = getProfileData();
+      const state = appStore.get();
+      const activeProfile = state.profiles.find((p) => p.id === state.activeProfileId);
       const playbackPrefs = settings.playbackPrefs;
 
       const promise = playInAndroidExoPlayer({
@@ -156,6 +159,7 @@ export function StreamEngine({
         initialTimeSec: nativeInitialTime,
         preferredAudio: playbackPrefs.audio,
         preferredSubtitle: settings.subtitles,
+        accentColor: resolveProfileAtmosphere(activeProfile, settings).palette.accent,
       }).finally(() => {
         if (inFlightAndroidLaunch?.promise === promise) {
           inFlightAndroidLaunch = null;

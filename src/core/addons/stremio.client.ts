@@ -28,6 +28,12 @@ const FALLBACK_TRACKERS = [
   "udp://open.demonii.com:1337/announce",
   "udp://exodus.desync.com:6969/announce",
   "udp://tracker.bittor.pw:1337/announce",
+  "udp://tracker.dler.org:6969/announce",
+  "udp://explodie.org:6969/announce",
+  "udp://tracker.tiny-vps.com:6969/announce",
+  "udp://p4p.arenabg.com:1337/announce",
+  "http://tracker.opentrackr.org:1337/announce",
+  "http://tracker.bt4g.com:2095/announce",
 ] as const;
 
 interface StremioStreamResponse {

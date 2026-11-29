@@ -1,15 +1,20 @@
-import { useEffect, useState } from "react";
+import { Bookmark, Clapperboard, LayoutGrid, Play, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { currentYear, getCatalog, isKidsSafe } from "../lib/cinemeta";
 import { DedupeScope } from "../lib/dedupe";
+import { cx } from "../lib/format";
 import { navigate } from "../lib/router";
 import { getPlatformCatalog, interleave } from "../lib/platforms";
-import { useActiveProfile } from "../lib/store";
+import { useActiveProfile, useProfileData } from "../lib/store";
 import { useTvMode } from "../lib/tv-mode";
-import type { MediaItem } from "../lib/types";
+import type { MediaItem, Profile } from "../lib/types";
+import { ui } from "../lib/ui";
+import { resolveProfileAtmosphere } from "../lib/universes";
 import { BrandHubs } from "../components/BrandHubs";
 import { Hero, SourceEyebrow } from "../components/Hero";
 import { ContinueRail, ForYouRail, MyListRail } from "../components/HomeRails";
-import { SourceRail } from "../components/Rail";
+import { GUTTER, SourceRail } from "../components/Rail";
+import { SmartImage } from "../components/SmartImage";
 import { Top10Module } from "../components/Top10";
 
 /** Hero mix: the #1s of every platform plus the global chart. */
@@ -42,12 +47,128 @@ function useHeroMix(kids: boolean) {
   return state;
 }
 
+function ConsoleQuickDeck({
+  profile,
+  fallbackBgs,
+}: {
+  profile: Profile | null;
+  fallbackBgs: string[];
+}) {
+  const data = useProfileData();
+  const atmosphere = resolveProfileAtmosphere(profile, data.settings);
+
+  const latestResume = useMemo(() => {
+    const entries = Object.entries(data.progress)
+      .filter(([id, p]) => !p.completed && data.meta[id] && p.position > 15)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    if (!entries.length) return null;
+    const [id, prog] = entries[0];
+    return { item: data.meta[id] as MediaItem, prog };
+  }, [data.progress, data.meta]);
+
+  const listFirstBg = useMemo(() => {
+    for (const id of data.list) {
+      const m = data.meta[id];
+      if (m?.background) return m.background;
+    }
+    return undefined;
+  }, [data.list, data.meta]);
+
+  const cards = [
+    latestResume
+      ? {
+          id: "resume",
+          label: "Reanudar",
+          title: latestResume.item.title,
+          icon: <Play className="size-4 fill-accent text-accent" />,
+          bg: latestResume.item.background,
+          onClick: () =>
+            ui.play(
+              latestResume.item,
+              latestResume.prog.season && latestResume.prog.episode
+                ? { season: latestResume.prog.season, episode: latestResume.prog.episode }
+                : undefined,
+            ),
+        }
+      : {
+          id: "movies",
+          label: "Explorar",
+          title: "Explorar catálogo",
+          icon: <Clapperboard className="size-4 text-accent" />,
+          bg: fallbackBgs[0],
+          onClick: () => navigate({ name: "movies" }),
+        },
+    {
+      id: "profile",
+      label: atmosphere.universe ? atmosphere.universe.worldLabel : "Tu perfil",
+      title: "Personalizar perfil",
+      icon: <Sparkles className="size-4 text-accent" />,
+      bg: atmosphere.bannerUrl ?? fallbackBgs[1],
+      onClick: () => profile && ui.editProfile(profile.id),
+    },
+    {
+      id: "categories",
+      label: "Géneros",
+      title: "Explorar categorías",
+      icon: <LayoutGrid className="size-4 text-accent" />,
+      bg: fallbackBgs[2],
+      onClick: () => navigate({ name: "categories" }),
+    },
+    {
+      id: "list",
+      label: `${data.list.length} ${data.list.length === 1 ? "título" : "títulos"}`,
+      title: "Mi lista",
+      icon: <Bookmark className="size-4 text-accent" />,
+      bg: listFirstBg ?? fallbackBgs[3],
+      onClick: () => navigate({ name: "list" }),
+    },
+  ];
+
+  return (
+    <section className={GUTTER}>
+      <div
+        data-tv-row="console-quick"
+        className="no-scrollbar flex snap-x gap-3 overflow-x-auto py-1 md:grid md:grid-cols-4 md:overflow-visible"
+      >
+        {cards.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={c.onClick}
+            className="group/q lift relative aspect-[16/9] w-[62vw] shrink-0 snap-start overflow-hidden rounded-2xl border border-white/15 bg-raised text-left transition hover:border-focus sm:w-[40vw] md:w-auto"
+          >
+            {c.bg && (
+              <SmartImage
+                src={c.bg}
+                slot="card-landscape"
+                alt=""
+                className="absolute inset-0 size-full object-cover opacity-55 transition-transform duration-500 ease-[var(--ease-spring)] group-hover/q:scale-105 group-hover/q:opacity-75"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/15" />
+            <div className="relative z-10 flex h-full flex-col justify-between p-3.5 sm:p-4">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-[10px] font-extrabold tracking-wider text-white/90 uppercase">
+                {c.icon}
+                <span>{c.label}</span>
+              </span>
+              <span className="truncate text-sm font-extrabold tracking-tight text-white sm:text-base">
+                {c.title}
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function Home() {
   const profile = useActiveProfile();
   const kids = profile?.kids ?? false;
   const tvMode = useTvMode();
   const hero = useHeroMix(kids);
   const year = String(currentYear());
+  const quickBgs = hero.items.map((i) => i.background).filter(Boolean);
 
   return (
     <div className="pb-28">
@@ -63,7 +184,8 @@ export function Home() {
         }
       />
       <DedupeScope>
-        <div className="relative z-10 -mt-14 space-y-9 sm:-mt-20 sm:space-y-11">
+        <div className="relative z-10 mt-2 space-y-8 sm:mt-4 sm:space-y-11">
+          {tvMode && <ConsoleQuickDeck profile={profile} fallbackBgs={quickBgs} />}
           <ContinueRail />
           <Top10Module kids={kids} />
           <BrandHubs />

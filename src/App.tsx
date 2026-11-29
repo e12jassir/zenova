@@ -2,24 +2,29 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useEffect } from "react";
 import { AccountModal } from "./components/AccountModal";
 import { BrandMark, Wordmark } from "./components/Brand";
+import { ConsoleGuide } from "./components/ConsoleGuide";
 import { DetailsModal } from "./components/DetailsModal";
 import { HoverPreview } from "./components/HoverPreview";
 import { Player } from "./components/Player";
 import { ProfileEditor } from "./components/ProfileEditor";
 import { ProfileGate } from "./components/ProfileGate";
 import { GUTTER } from "./components/Rail";
-import { Sidebar, MobileNav } from "./components/Sidebar";
+import { MobileNav } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { PinPrompt } from "./components/PinPrompt";
 import { Toasts } from "./components/Toasts";
+import { UniverseBackdrop } from "./components/UniverseBackdrop";
+import { useDeviceSync } from "./lib/device";
+import { isNativeApp } from "./lib/api";
 import { hover } from "./lib/hover";
 import { initCloudSync } from "./lib/cloud";
 import { navigate, useRoute, type Route } from "./lib/router";
 import { useActiveProfile, useSettings } from "./lib/store";
 import { useTvNavigation } from "./lib/tv-nav";
-import { uiStore } from "./lib/ui";
+import { ui, uiStore } from "./lib/ui";
 import { PLATFORMS } from "./lib/platforms";
-import { THEMES, usePalette } from "./lib/themes";
+import { usePalette } from "./lib/themes";
+import { resolveProfileAtmosphere } from "./lib/universes";
 import { useTvMode } from "./lib/tv-mode";
 import { Brand } from "./pages/Brand";
 import { Browse } from "./pages/Browse";
@@ -63,15 +68,17 @@ export default function App() {
   const tvMode = useTvMode();
   const profile = useActiveProfile();
   const settings = useSettings();
+  useDeviceSync(settings.reduceMotion);
   const route = useRoute();
-  // Brand pages borrow the platform's palette; everywhere else uses the profile theme.
+  const atmosphere = resolveProfileAtmosphere(profile, settings);
+  // Brand pages borrow the platform's palette; everywhere else uses the profile's universe or theme.
   usePalette(
     profile && route.name === "brand"
       ? PLATFORMS[route.platform].palette
-      : THEMES[settings.theme ?? "ember"].palette,
+      : atmosphere.palette,
   );
   const paletteKey =
-    profile && route.name === "brand" ? route.platform : (settings.theme ?? "ember");
+    profile && route.name === "brand" ? route.platform : atmosphere.key;
   const pageKey =
     route.name === "genre"
       ? `genre-${route.genre}`
@@ -92,14 +99,27 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const { details, player, profileEditor } = uiStore.get();
-      if (e.key === "/" && profile && !details && !player && !profileEditor) {
+      const { details, player, profileEditor, pinRequest, accountModal } = uiStore.get();
+      if (!profile || details || player || profileEditor || pinRequest || accountModal) return;
+      if (e.key === "/") {
         e.preventDefault();
         navigate({ name: "search" });
+      } else if (e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        ui.toggleGuide();
       }
     };
+    const onGuideEvent = () => {
+      const { player, pinRequest, accountModal, profileEditor } = uiStore.get();
+      if (!profile || player || pinRequest || accountModal || profileEditor) return;
+      ui.toggleGuide();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("zenova:toggle-guide", onGuideEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("zenova:toggle-guide", onGuideEvent);
+    };
   }, [profile]);
 
   return (
@@ -107,8 +127,12 @@ export default function App() {
       {!profile && <ProfileGate />}
 
       {profile && (
-        <div key={profile.id} className="min-h-screen bg-ink">
-          {/* Atmosphere dissolve when the palette changes (theme or platform hub). */}
+        <div key={profile.id} className="relative min-h-screen bg-ink">
+          <UniverseBackdrop
+            bannerUrl={route.name === "brand" ? undefined : atmosphere.bannerUrl}
+            motif={route.name === "brand" ? "default" : atmosphere.motif}
+          />
+          {/* Atmosphere dissolve when the palette changes (universe, theme or platform hub). */}
           {!tvMode && (
             <motion.div
               key={paletteKey}
@@ -118,10 +142,9 @@ export default function App() {
               className="pointer-events-none fixed inset-0 z-[45] bg-ink"
             />
           )}
-          <Sidebar />
           <MobileNav />
           <TopBar />
-          <main className="relative overflow-x-clip md:pl-[84px]">
+          <main className="relative z-[1] overflow-x-clip">
             {tvMode ? (
               <div key={pageKey}>{renderPage(route)}</div>
             ) : (
@@ -137,49 +160,42 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
             )}
-            <footer
-              className={`border-t border-line pt-10 pb-28 text-sm text-dim md:pb-12 ${GUTTER}`}
-            >
-              <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="mb-2.5 flex items-center gap-2.5">
-                    <BrandMark className="size-6" />
-                    <Wordmark className="text-lg text-fg" />
+            {!tvMode && !isNativeApp() && (
+              <footer
+                className={`hidden border-t border-line py-10 text-sm text-dim md:block ${GUTTER}`}
+              >
+                <div className="flex items-center justify-between gap-6">
+                  <div className="flex items-center gap-3">
+                    <BrandMark className="size-5" />
+                    <Wordmark className="text-base text-fg" />
+                    <span className="text-xs text-dim">· Streaming de alta fidelidad</span>
                   </div>
-                  <p className="max-w-md text-xs leading-relaxed text-muted/80 sm:text-sm">
-                    Tu cine en casa, sin ruido ni fricción. Películas, series y tu lista listos en
-                    cualquier pantalla.
-                  </p>
+                  <nav
+                    aria-label="Enlaces del pie de página"
+                    className="flex items-center gap-5 text-xs font-medium text-muted"
+                  >
+                    {(
+                      [
+                        ["home", "Inicio"],
+                        ["movies", "Películas"],
+                        ["series", "Series"],
+                        ["new", "Novedades"],
+                        ["list", "Mi lista"],
+                      ] as const
+                    ).map(([name, text]) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => navigate({ name })}
+                        className="transition hover:text-fg"
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </nav>
                 </div>
-                <nav
-                  aria-label="Enlaces del pie de página"
-                  className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-muted"
-                >
-                  {(
-                    [
-                      ["home", "Inicio"],
-                      ["movies", "Películas"],
-                      ["series", "Series"],
-                      ["new", "Novedades"],
-                      ["list", "Mi lista"],
-                    ] as const
-                  ).map(([name, text]) => (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => navigate({ name })}
-                      className="transition hover:text-fg"
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </nav>
-              </div>
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-5 text-[11px] text-dim/80">
-                <span>Zenova · Streaming de alta fidelidad</span>
-                <span>Web · Android · Smart TV</span>
-              </div>
-            </footer>
+              </footer>
+            )}
           </main>
           {!tvMode && <HoverPreview />}
           <DetailsModal />
@@ -189,6 +205,7 @@ export default function App() {
 
       <ProfileEditor />
       <PinPrompt />
+      <ConsoleGuide />
       <AccountModal />
       <Toasts />
     </MotionConfig>

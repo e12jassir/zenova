@@ -144,22 +144,32 @@ export function MyList({ initialTab }: { initialTab?: Tab }) {
               </button>
             ))}
             {tab === "list" && (
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as Sort)}
-                aria-label="Ordenar"
-                className="ml-auto rounded-full bg-white/[0.06] refract px-4 py-1.5 text-sm font-semibold text-fg outline-none"
+              <div
+                role="group"
+                aria-label="Ordenar lista"
+                className="ml-auto flex flex-wrap items-center gap-1 rounded-full bg-white/[0.06] p-1 refract"
               >
-                <option value="recent" className="bg-raised text-fg">
-                  Agregados recientemente
-                </option>
-                <option value="az" className="bg-raised text-fg">
-                  A–Z
-                </option>
-                <option value="rating" className="bg-raised text-fg">
-                  Mejor valorados
-                </option>
-              </select>
+                {(
+                  [
+                    ["recent", "Recientes"],
+                    ["az", "A–Z"],
+                    ["rating", "Valoración"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={sort === id}
+                    onClick={() => setSort(id)}
+                    className={cx(
+                      "min-h-9 rounded-full px-3 text-xs font-bold transition",
+                      sort === id ? "bg-fg text-ink" : "text-muted hover:text-fg",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
             {tab === "history" && counts.history > 0 && (
               <button
@@ -259,10 +269,11 @@ export function MyList({ initialTab }: { initialTab?: Tab }) {
 function RemoveButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="absolute top-2.5 right-2.5 z-10 flex size-8 items-center justify-center rounded-full bg-black/65 text-fg opacity-0 backdrop-blur-md transition group-hover/c:opacity-100 hover:bg-black/90 [div:hover>&]:opacity-100 max-md:opacity-100"
+      className="absolute top-2 right-2 z-10 flex size-10 items-center justify-center rounded-full bg-black/70 text-fg opacity-0 transition group-hover/c:opacity-100 focus-visible:opacity-100 hover:bg-black/90 [div:hover>&]:opacity-100 max-md:size-11 max-md:opacity-100"
     >
       <X className="size-4" />
     </button>

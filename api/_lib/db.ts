@@ -81,7 +81,7 @@ function getSecret(): Buffer {
     if (isProd) {
       throw new Error("AUTH_SECRET_MISSING");
     }
-    return createHash("sha256").update("pelisstream-dev-secret").digest();
+    return createHash("sha256").update("zenova-dev-secret").digest();
   }
   return createHash("sha256").update(raw).digest();
 }
@@ -123,7 +123,25 @@ export function verifyToken(authHeader: string | undefined): string | null {
 export function sanitizeState(raw: unknown): CloudStatePayload {
   if (!raw || typeof raw !== "object") return EMPTY_STATE;
   const obj = raw as Record<string, unknown>;
-  const profiles = Array.isArray(obj.profiles) ? obj.profiles : [];
+  const rawProfiles = Array.isArray(obj.profiles) ? obj.profiles : [];
+  const profiles = rawProfiles.map((p) => {
+    if (!p || typeof p !== "object" || Array.isArray(p)) return p;
+    const rec = { ...(p as Record<string, unknown>) };
+    if (
+      typeof rec.avatarImage !== "string" ||
+      !/^data:image\/(webp|jpeg|png);base64,/i.test(rec.avatarImage) ||
+      rec.avatarImage.length > 65_536
+    ) {
+      delete rec.avatarImage;
+    }
+    if (
+      rec.universeId !== undefined &&
+      (typeof rec.universeId !== "string" || !/^[a-z0-9-]{2,40}$/.test(rec.universeId))
+    ) {
+      delete rec.universeId;
+    }
+    return rec;
+  });
   const data =
     obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
       ? (obj.data as Record<string, unknown>)

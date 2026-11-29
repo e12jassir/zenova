@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { cx } from "../lib/format";
+import { getUniverse } from "../lib/universes";
 
 /** Original illustrated avatar characters. Each is drawn on a 100×100 stage. */
 interface AvatarArt {
@@ -264,6 +265,55 @@ const ART: AvatarArt[] = [
       </g>
     ),
   },
+  {
+    name: "Piloto Orbital",
+    bg: ["#0e7490", "#082032"],
+    draw: () => (
+      <>
+        <path d="M22 100c3-17 15-25 28-25s25 8 28 25z" fill="#1e293b" />
+        <circle cx="50" cy="48" r="24" fill="#cbd5e1" />
+        <path d="M26 42h48v14c0 7-10 12-24 12s-24-5-24-12z" fill="#090d16" />
+        <path d="M32 48h36" stroke="#22d3ee" strokeWidth="4" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    name: "Shinobi Carmesí",
+    bg: ["#b91c1c", "#180608"],
+    draw: () => (
+      <>
+        <path d="M20 34l30-16 30 16-8 10H28z" fill="#18181b" />
+        <path d="M44 22l6-8 6 8" fill="#fbbf24" />
+        <circle cx="50" cy="54" r="22" fill="#fde2c7" />
+        <rect x="28" y="54" width="44" height="24" rx="8" fill="#18181b" />
+        <path d="M37 48h9M54 48h9" stroke="#18181b" strokeWidth="3.5" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    name: "Centinela",
+    bg: ["#15803d", "#052e16"],
+    draw: () => (
+      <>
+        <rect x="24" y="24" width="52" height="52" rx="14" fill="#e2e8f0" />
+        <rect x="31" y="37" width="38" height="20" rx="8" fill="#090d16" />
+        <circle cx="42" cy="47" r="4.5" fill="#4ade80" />
+        <circle cx="58" cy="47" r="4.5" fill="#4ade80" />
+        <rect x="40" y="64" width="20" height="4" rx="2" fill="#64748b" />
+      </>
+    ),
+  },
+  {
+    name: "Prisma Z",
+    bg: ["#29221d", "#090807"],
+    draw: () => (
+      <>
+        <path d="M26 26h40l-8 10H26z" fill="#f5ede2" />
+        <path d="M42 64h32v10H34z" fill="#f5ede2" />
+        <path d="M58 26h16L42 74H26z" fill="#f0a640" />
+      </>
+    ),
+  },
 ];
 
 export const AVATAR_COUNT = ART.length;
@@ -272,21 +322,58 @@ export const avatarName = (index: number) =>
 
 export function Avatar({
   index,
+  imageUrl,
+  universeId,
+  alt,
   className,
-  rounded = "rounded-[24%]",
+  rounded = "rounded-full",
 }: {
   index: number;
+  imageUrl?: string | null;
+  universeId?: string | null;
+  alt?: string;
   className?: string;
   rounded?: string;
 }) {
-  const art = ART[((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT];
+  const universe = getUniverse(universeId);
+  const safeIndex = universe && !imageUrl ? universe.fallbackAvatarIndex : index;
+  const art = ART[((safeIndex % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT];
   const id = `av${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const [imgFailed, setImgFailed] = useState(false);
+  const resolvedSrc = imageUrl || universe?.avatarUrl || null;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedSrc]);
+
+  if (resolvedSrc && !imgFailed) {
+    return (
+      <span
+        className={cx(
+          "relative block shrink-0 overflow-hidden bg-surface ring-1 ring-inset ring-white/15",
+          rounded,
+          className,
+        )}
+      >
+        <img
+          src={resolvedSrc}
+          alt={alt ?? universe?.characterName ?? universe?.name ?? art.name}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          draggable={false}
+          onError={() => setImgFailed(true)}
+          className="size-full object-cover object-center"
+        />
+      </span>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 100 100"
       className={cx("block shrink-0 overflow-hidden", rounded, className)}
       role="img"
-      aria-label={art.name}
+      aria-label={alt ?? art.name}
     >
       <defs>
         <linearGradient id={`${id}bg`} x1="0" y1="0" x2="0.4" y2="1">

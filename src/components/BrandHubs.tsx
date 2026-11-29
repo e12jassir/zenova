@@ -46,11 +46,11 @@ function BrandHubCard({ id, index }: { id: PlatformId; index: number }) {
       transition={{ duration: 0.8, delay: index * 0.07, ease: [0.22, 1, 0.36, 1] }}
       onClick={() => navigate({ name: "brand", platform: id })}
       aria-label={`Explorar ${p.name}`}
-      className="group/hub lift relative w-[64vw] shrink-0 snap-start rounded-[22px] text-left sm:w-[38vw] md:w-[28vw] lg:w-auto"
+      className="group/hub lift relative w-[64vw] shrink-0 snap-start rounded-xl text-left sm:w-[38vw] md:w-[28vw] lg:w-auto"
     >
-      <Bezel radius={22} pad={4}>
+      <Bezel radius={16} pad={3} className="horizon">
         <div
-          className="relative aspect-[16/9] overflow-hidden"
+          className="relative aspect-[16/9] overflow-hidden rounded-xl"
           style={{ background: p.palette.raised }}
         >
           {covers[0] && (

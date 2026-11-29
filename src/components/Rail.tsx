@@ -32,12 +32,16 @@ export function RailHeader({
       )}
     >
       <div className="min-w-0">
-        {eyebrow && <div className="eyebrow mb-2 text-accent">{eyebrow}</div>}
-        <h2 className="text-[1.15rem] font-semibold tracking-[-0.02em] sm:text-[1.3rem] lg:text-[1.45rem]">
+        {eyebrow && <div className="eyebrow mb-1.5 text-accent">{eyebrow}</div>}
+        <h2 className="flex items-center gap-2.5 text-[1.15rem] font-extrabold tracking-[-0.02em] sm:text-[1.3rem] lg:text-[1.45rem]">
+          <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-accent" />
           {onSeeAll ? (
-            <button onClick={onSeeAll} className="group/title flex items-center gap-1.5 text-left">
+            <button onClick={onSeeAll} className="group/title flex min-w-0 items-center gap-2 text-left">
               <span className="truncate">{title}</span>
-              <ChevronRight className="size-5 translate-x-0 text-muted transition-transform duration-500 ease-[var(--ease-spring)] group-hover/title:translate-x-1" />
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-line-hi bg-surface px-2 py-0.5 text-[10px] font-bold tracking-wider text-muted uppercase transition group-hover/title:border-accent group-hover/title:text-fg">
+                Ver todo
+                <ChevronRight className="size-3.5 transition-transform duration-300 group-hover/title:translate-x-0.5" />
+              </span>
             </button>
           ) : (
             <span className="truncate">{title}</span>

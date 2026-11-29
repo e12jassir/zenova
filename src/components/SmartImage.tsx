@@ -39,6 +39,15 @@ export function SmartImage({
       {...rest}
       src={activeSrc}
       onLoad={(e) => {
+        if (e.currentTarget.naturalWidth <= 4 || e.currentTarget.naturalHeight <= 4) {
+          if (!usedFallback && fallbackSrc && fallbackSrc !== src) {
+            setUsedFallback(true);
+            setState("loading");
+          } else {
+            setState("error");
+          }
+          return;
+        }
         setState("ok");
         onLoad?.(e);
       }}
@@ -81,7 +90,7 @@ export function TitleLogo({
       fallback={
         <span
           className={cx(
-            "block font-title leading-[0.92] tracking-[-0.01em] text-balance text-fg drop-shadow-[0_6px_30px_rgba(0,0,0,0.7)]",
+            "block font-display font-extrabold leading-[0.95] tracking-[-0.035em] text-balance text-fg drop-shadow-[0_6px_30px_rgba(0,0,0,0.7)]",
             textClassName,
           )}
         >

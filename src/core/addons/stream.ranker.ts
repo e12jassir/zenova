@@ -304,14 +304,14 @@ export function scoreStreamCandidate(
 
   const langs = meta.audioLanguages;
   if (prefs.audio === "latino") {
-    if (langs.includes("latino")) score += 420;
-    else if (langs.includes("spanish")) score += 340;
-    else if (langs.includes("castellano")) score += 220;
+    if (langs.includes("latino")) score += 360;
+    else if (langs.includes("spanish")) score += 290;
+    else if (langs.includes("castellano")) score += 200;
     else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
   } else if (prefs.audio === "castellano") {
-    if (langs.includes("castellano")) score += 420;
-    else if (langs.includes("spanish")) score += 340;
-    else if (langs.includes("latino")) score += 220;
+    if (langs.includes("castellano")) score += 360;
+    else if (langs.includes("spanish")) score += 290;
+    else if (langs.includes("latino")) score += 200;
     else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
   } else if (prefs.audio === "original" && langs.includes("english")) {
     score += 220;
@@ -332,19 +332,21 @@ export function scoreStreamCandidate(
 
   if (!meta.isDirectHttp) {
     if (meta.seeders === 0) {
-      score -= 700;
+      score -= 900;
     } else if (typeof meta.seeders === "number") {
-      if (meta.seeders === 1) score -= 260;
-      else if (meta.seeders < 5) score -= 90;
-      else if (meta.seeders < 15) score += 30;
-      else score += Math.min(200, Math.round(Math.log10(meta.seeders + 1) * 75));
+      if (meta.seeders === 1) score -= 650;
+      else if (meta.seeders <= 4) score -= 480;
+      else if (meta.seeders <= 9) score -= 160;
+      else if (meta.seeders < 20) score += 40;
+      else score += Math.min(280, Math.round(Math.log10(meta.seeders + 1) * 100));
     }
     if (typeof meta.sizeBytes === "number" && meta.sizeBytes > 0) {
       const gb = meta.sizeBytes / GB_BYTES;
-      if (gb <= 6) score += 90;
-      else if (gb <= 14) score += 40;
-      else if (gb <= 25) score -= 40;
-      else score -= 180;
+      if (gb <= 3) score += 110;
+      else if (gb <= 6) score += 70;
+      else if (gb <= 14) score += 20;
+      else if (gb <= 25) score -= 60;
+      else score -= 200;
     }
     if (meta.isRemuxOrSurround) score -= 90;
     if (meta.isMegaPack) score -= 60;

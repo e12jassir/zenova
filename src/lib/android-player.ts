@@ -20,6 +20,7 @@ export interface AndroidPlayOptions {
   initialTimeSec?: number;
   preferredAudio?: "latino" | "castellano" | "original" | "any";
   preferredSubtitle?: "es" | "en" | "off";
+  accentColor?: string;
 }
 
 export interface ZenovaNativePlayerPlugin {

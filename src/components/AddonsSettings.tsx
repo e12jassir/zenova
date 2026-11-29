@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { HardDrive, Loader2, Plus, Puzzle, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, HardDrive, Loader2, Plus, Puzzle, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   fetchAddonManifest,
@@ -12,26 +12,16 @@ import { clearNativeStreamCache, getDefaultBuildAddons } from "../lib/native-str
 import type {
   LocalEngineConfig,
   LocalEngineKind,
-  PlaybackPreferences,
-  PreferredAudio,
-  PreferredQuality,
   ProfileSettings,
   StremioAddonConfig,
 } from "../lib/types";
 import { ui } from "../lib/ui";
-import { Toggle } from "./ProfileEditor";
 
 interface AddonsSettingsProps {
   settings: ProfileSettings;
   onUpdate: (patch: Partial<ProfileSettings>) => void;
+  showDesktopEngine?: boolean;
 }
-
-const DEFAULT_PLAYBACK_PREFS: PlaybackPreferences = {
-  quality: "1080p",
-  audio: "latino",
-  excludeCam: true,
-  autoPick: true,
-};
 
 const ENGINE_DEFAULTS: Record<Exclude<LocalEngineKind, "none">, string> = {
   "stremio-service": "http://127.0.0.1:11470",
@@ -43,20 +33,25 @@ const DEFAULT_ENGINE: LocalEngineConfig = {
   url: ENGINE_DEFAULTS["stremio-service"],
 };
 
-export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
+export function AddonsSettings({
+  settings,
+  onUpdate,
+  showDesktopEngine = false,
+}: AddonsSettingsProps) {
   const addons = settings.addons ?? [];
   const defaultAddons = addons.length === 0 ? getDefaultBuildAddons() : [];
-  const prefs = settings.playbackPrefs ?? DEFAULT_PLAYBACK_PREFS;
   const engine = settings.localEngine ?? DEFAULT_ENGINE;
+  const isAndroid = canUseAndroidExoPlayer();
 
+  const [showAddInput, setShowAddInput] = useState(false);
   const [addonUrl, setAddonUrl] = useState("");
   const [addingAddon, setAddingAddon] = useState(false);
   const [addonError, setAddonError] = useState<string | null>(null);
 
+  const [pcAdvancedOpen, setPcAdvancedOpen] = useState(false);
   const [engineUrl, setEngineUrl] = useState(engine.url);
   const [testingEngine, setTestingEngine] = useState(false);
   const [engineStatus, setEngineStatus] = useState<{ ok: boolean; detail: string } | null>(null);
-
   const [proxyUrl, setProxyUrl] = useState(settings.streamProxyUrl ?? "");
 
   useEffect(() => {
@@ -66,11 +61,6 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
   useEffect(() => {
     setProxyUrl(settings.streamProxyUrl ?? "");
   }, [settings.streamProxyUrl]);
-
-  const updatePrefs = (patch: Partial<PlaybackPreferences>) => {
-    onUpdate({ playbackPrefs: { ...prefs, ...patch } });
-    clearNativeStreamCache();
-  };
 
   const handleAddAddon = async () => {
     const raw = addonUrl.trim();
@@ -96,6 +86,7 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
       onUpdate({ addons: [...addons, manifest] });
       clearNativeStreamCache();
       setAddonUrl("");
+      setShowAddInput(false);
       ui.toast(`Addon "${manifest.name}" agregado`, "success");
     } catch (err) {
       const msg =
@@ -116,14 +107,14 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
     });
     clearNativeStreamCache();
     ui.toast(
-      nextEnabled ? `Addon "${target.name}" activado` : `Addon "${target.name}" desactivado`,
+      nextEnabled ? `"${target.name}" activado` : `"${target.name}" desactivado`,
     );
   };
 
   const handleRemoveAddon = (addon: StremioAddonConfig) => {
     onUpdate({ addons: addons.filter((a) => a.id !== addon.id) });
     clearNativeStreamCache();
-    ui.toast(`Addon "${addon.name}" eliminado`);
+    ui.toast(`"${addon.name}" eliminado`);
   };
 
   const handleEngineKindChange = (kind: LocalEngineKind) => {
@@ -182,322 +173,278 @@ export function AddonsSettings({ settings, onUpdate }: AddonsSettingsProps) {
       setProxyUrl("");
       onUpdate({ streamProxyUrl: undefined });
       clearNativeStreamCache();
-      ui.toast("Proxy HLS eliminado");
+      ui.toast("Proxy eliminado");
       return;
     }
     setProxyUrl(trimmed);
     onUpdate({ streamProxyUrl: trimmed });
     clearNativeStreamCache();
-    ui.toast("Proxy HLS guardado", "success");
-  };
-
-  const handleClearProxy = () => {
-    setProxyUrl("");
-    onUpdate({ streamProxyUrl: undefined });
-    clearNativeStreamCache();
-    ui.toast("Proxy HLS eliminado");
+    ui.toast("Proxy guardado", "success");
   };
 
   return (
     <div id="addons-settings" className="contents">
       <SectionCard
-        title="Addons de Streaming (Protocolo Stremio)"
-        icon={<Puzzle className="size-4" />}
+        title="Fuentes de catálogo y video"
         className="lg:col-span-2"
+        action={
+          <button
+            type="button"
+            onClick={() => setShowAddInput((v) => !v)}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3 py-1 text-xs font-semibold text-fg transition hover:bg-white/[0.12]"
+          >
+            <Plus className="size-3.5 text-accent" />
+            <span>Agregar fuente</span>
+          </button>
+        }
       >
-        <div className="space-y-4 px-5 py-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <input
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              disabled={addingAddon}
-              value={addonUrl}
-              onChange={(e) => {
-                setAddonUrl(e.target.value);
-                if (addonError) setAddonError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void handleAddAddon();
-                }
-              }}
-              placeholder="https://.../manifest.json o stremio://..."
-              aria-label="URL de manifest.json del addon"
-              className="w-full rounded-xl bg-white/[0.06] refract px-4 py-2.5 text-sm font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent disabled:opacity-50"
-            />
-            <button
-              type="button"
-              disabled={addingAddon}
-              onClick={() => void handleAddAddon()}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-fg px-5 py-2.5 text-sm font-bold text-ink transition hover:bg-white disabled:opacity-50"
-            >
-              {addingAddon ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Plus className="size-4" />
-              )}
-              Agregar addon
-            </button>
+        {isAndroid && (
+          <div className="flex items-center justify-between gap-3 px-5 py-3 text-xs">
+            <span className="font-medium text-muted">Motor de reproducción directa</span>
+            <span className="rounded-full bg-match/15 px-2.5 py-0.5 font-semibold text-match">
+              Integrado · Sin anuncios
+            </span>
           </div>
+        )}
 
-          {addonError && (
-            <div className="rounded-xl border border-danger/35 bg-danger/15 px-3.5 py-2.5 text-sm font-medium text-danger">
-              {addonError}
+        {showAddInput && (
+          <div className="space-y-3 px-5 py-4">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                disabled={addingAddon}
+                value={addonUrl}
+                onChange={(e) => {
+                  setAddonUrl(e.target.value);
+                  if (addonError) setAddonError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddAddon();
+                  }
+                }}
+                placeholder="https://.../manifest.json o stremio://..."
+                aria-label="URL de manifest.json del addon"
+                className="w-full rounded-full border border-white/12 bg-black/35 px-4 py-2 text-sm text-fg placeholder:text-dim outline-none transition focus:border-accent disabled:opacity-50"
+              />
+              <button
+                type="button"
+                disabled={addingAddon}
+                onClick={() => void handleAddAddon()}
+                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-fg px-5 py-2 text-xs font-bold text-ink transition hover:bg-white disabled:opacity-50"
+              >
+                {addingAddon ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Plus className="size-3.5" />
+                )}
+                Instalar
+              </button>
             </div>
-          )}
-        </div>
+
+            {addonError && (
+              <div className="rounded-xl border border-danger/35 bg-danger/15 px-3.5 py-2 text-xs font-medium text-danger">
+                {addonError}
+              </div>
+            )}
+          </div>
+        )}
 
         {addons.length === 0 ? (
           defaultAddons.length > 0 ? (
-            <div className="divide-y divide-line">
+            <div className="divide-y divide-white/[0.06]">
               {defaultAddons.map((addon) => (
                 <div
                   key={addon.id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                  className="flex items-center justify-between gap-4 px-5 py-3.5"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <AddonLogo logo={addon.logo} name={addon.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate font-bold text-fg">{addon.name}</span>
-                        <span className="rounded-full bg-match/20 px-2.5 py-0.5 text-[11px] font-bold text-match">
-                          Integrado · Activo
+                        <span className="truncate text-sm font-semibold text-fg">{addon.name}</span>
+                        <span className="rounded-full bg-match/15 px-2 py-0.5 text-[10.5px] font-semibold text-match">
+                          Activa
                         </span>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-sm text-muted">
-                        {addon.description || addon.manifestUrl}
+                      <p className="mt-0.5 truncate text-xs text-muted">
+                        {addon.description || "Fuente integrada lista para reproducir."}
                       </p>
                     </div>
                   </div>
                 </div>
               ))}
-              <div className="px-5 py-3 text-xs leading-relaxed text-muted">
-                Activo automáticamente en esta APK sin configuración adicional. Si agregas addons
-                propios arriba, tus addons personalizados pasarán a usarse en su lugar.
-              </div>
             </div>
           ) : (
-            <div className="px-5 py-6 text-sm leading-relaxed text-muted">
-              No hay addons instalados todavía. Pega cualquier URL de addon compatible con Stremio (
-              <code className="rounded bg-white/[0.08] px-1.5 py-0.5 text-xs text-fg">
-                manifest.json
-              </code>
-              ) para habilitar fuentes externas y se sincronizará en todos tus dispositivos a través
-              de tu cuenta de Zenova.
+            <div className="px-5 py-4 text-xs leading-relaxed text-muted">
+              Usa el botón «Agregar fuente» si deseas conectar un catálogo o addon compatible con
+              Stremio.
             </div>
           )
         ) : (
-          <div className="divide-y divide-line">
+          <div className="divide-y divide-white/[0.06]">
             {addons.map((addon) => (
               <div
                 key={addon.id}
-                className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <AddonLogo logo={addon.logo} name={addon.name} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-bold text-fg">{addon.name}</span>
-                      {addon.version && (
-                        <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-muted">
-                          v{addon.version}
-                        </span>
-                      )}
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-fg">{addon.name}</span>
                       {!addon.enabled && (
-                        <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-semibold text-dim">
-                          Desactivado
+                        <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-dim">
+                          Pausado
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-sm text-muted">
-                      {addon.description || addon.manifestUrl}
-                    </p>
+                    {addon.description && (
+                      <p className="mt-0.5 truncate text-xs text-muted">{addon.description}</p>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     aria-pressed={addon.enabled}
                     onClick={() => handleToggleAddon(addon.id)}
                     className={cx(
-                      "rounded-full px-3.5 py-1.5 text-xs font-bold transition",
+                      "min-h-8 rounded-full px-3 py-1 text-xs font-semibold transition",
                       addon.enabled
-                        ? "bg-accent/20 text-accent hover:bg-accent/30"
-                        : "bg-white/10 text-muted hover:bg-white/20 hover:text-fg",
+                        ? "bg-accent/20 text-accent"
+                        : "bg-white/[0.06] text-muted hover:text-fg",
                     )}
                   >
-                    {addon.enabled ? "Activo" : "Desactivado"}
+                    {addon.enabled ? "Activa" : "Activar"}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRemoveAddon(addon)}
                     aria-label={`Eliminar ${addon.name}`}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold text-danger transition hover:bg-danger/15"
+                    className="flex size-8 items-center justify-center rounded-full bg-white/[0.05] text-danger transition hover:bg-danger/15"
                   >
                     <Trash2 className="size-3.5" />
-                    Eliminar
                   </button>
                 </div>
               </div>
             ))}
           </div>
         )}
-      </SectionCard>
 
-      <SectionCard title="Smart Auto-Pick (1-Click Play)" icon={<Sparkles className="size-4" />}>
-        <Toggle
-          label="Elegir automáticamente la mejor fuente"
-          hint="Arranca la mejor fuente al instante sin mostrar listas técnicas."
-          checked={prefs.autoPick}
-          onChange={(autoPick) => updatePrefs({ autoPick })}
-        />
-        <Row label="Calidad objetivo">
-          <Options<PreferredQuality>
-            value={prefs.quality}
-            onChange={(quality) => updatePrefs({ quality })}
-            options={[
-              { id: "4k", label: "4K" },
-              { id: "1080p", label: "1080p" },
-              { id: "720p", label: "720p" },
-              { id: "auto", label: "Auto" },
-            ]}
-          />
-        </Row>
-        <Row label="Idioma preferido">
-          <Options<PreferredAudio>
-            value={prefs.audio}
-            onChange={(audio) => updatePrefs({ audio })}
-            options={[
-              { id: "latino", label: "Latino" },
-              { id: "castellano", label: "Castellano" },
-              { id: "original", label: "Original" },
-              { id: "any", label: "Cualquiera" },
-            ]}
-          />
-        </Row>
-        <Toggle
-          label="Ocultar grabaciones de cine (CAM / TS)"
-          checked={prefs.excludeCam}
-          onChange={(excludeCam) => updatePrefs({ excludeCam })}
-        />
-      </SectionCard>
-
-      <SectionCard
-        title="Motor P2P Local (4K Gratis) y Proxy"
-        icon={<HardDrive className="size-4" />}
-      >
-        <Row label="Motor local">
-          <Options<LocalEngineKind>
-            value={engine.kind}
-            onChange={handleEngineKindChange}
-            options={[
-              { id: "none", label: "Desactivado" },
-              { id: "stremio-service", label: "Stremio Service" },
-              { id: "torrserver", label: "TorrServer" },
-            ]}
-          />
-        </Row>
-
-        {canUseAndroidExoPlayer() && engine.kind === "none" && (
-          <div className="px-5 py-4">
-            <div className="rounded-xl border border-match/35 bg-match/15 px-3.5 py-2.5 text-sm font-medium text-match">
-              Motor TorrServer integrado activo en esta APK (127.0.0.1:8090)
-            </div>
-          </div>
-        )}
-
-        {engine.kind !== "none" && (
-          <div className="space-y-3.5 px-5 py-4">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-bold tracking-wider text-dim uppercase">
-                URL del motor local
-              </span>
-              <input
-                type="text"
-                inputMode="url"
-                autoComplete="off"
-                value={engineUrl}
-                onChange={(e) => {
-                  setEngineUrl(e.target.value);
-                  if (engineStatus) setEngineStatus(null);
-                }}
-                placeholder={ENGINE_DEFAULTS[engine.kind]}
-                className="w-full rounded-xl bg-white/[0.06] refract px-4 py-2.5 text-sm font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent"
-              />
-            </label>
-
-            {engineStatus && (
-              <div
-                className={cx(
-                  "rounded-xl border px-3.5 py-2.5 text-sm font-medium",
-                  engineStatus.ok
-                    ? "border-match/35 bg-match/15 text-match"
-                    : "border-danger/35 bg-danger/15 text-danger",
-                )}
-              >
-                {engineStatus.detail}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={testingEngine}
-                onClick={() => void handleTestEngine()}
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-bold transition hover:bg-white/20 disabled:opacity-50"
-              >
-                {testingEngine && <Loader2 className="size-3.5 animate-spin" />}
-                Probar conexión
-              </button>
-              <button
-                type="button"
-                disabled={testingEngine}
-                onClick={handleSaveEngine}
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2 text-sm font-bold text-ink transition hover:bg-white disabled:opacity-50"
-              >
-                Guardar
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-3.5 px-5 py-4">
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-bold tracking-wider text-dim uppercase">
-              Proxy HLS personal (Cloudflare Worker / MediaFlow)
-            </span>
-            <input
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              value={proxyUrl}
-              onChange={(e) => setProxyUrl(e.target.value)}
-              placeholder="https://mi-proxy.workers.dev/?url="
-              className="w-full rounded-xl bg-white/[0.06] refract px-4 py-2.5 text-sm font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Desktop-only advanced local engine & proxy (NEVER shown on Android or mobile) */}
+        {showDesktopEngine && !isAndroid && (
+          <div className="hidden md:block">
             <button
               type="button"
-              onClick={handleSaveProxy}
-              className="rounded-full bg-fg px-5 py-2 text-sm font-bold text-ink transition hover:bg-white"
+              onClick={() => setPcAdvancedOpen((v) => !v)}
+              className="flex w-full items-center justify-between px-5 py-3 text-left text-xs font-medium text-muted transition hover:text-fg"
             >
-              Guardar
+              <span className="flex items-center gap-2">
+                <HardDrive className="size-3.5" />
+                Opciones avanzadas de red (PC)
+              </span>
+              <ChevronDown
+                className={cx("size-4 transition-transform", pcAdvancedOpen && "rotate-180")}
+              />
             </button>
-            {(proxyUrl.trim().length > 0 || Boolean(settings.streamProxyUrl)) && (
-              <button
-                type="button"
-                onClick={handleClearProxy}
-                className="rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-muted transition hover:bg-white/20 hover:text-fg"
-              >
-                Limpiar
-              </button>
+
+            {pcAdvancedOpen && (
+              <div className="space-y-4 border-t border-white/[0.06] px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-muted">Motor P2P en escritorio</span>
+                  <div className="flex gap-1 rounded-full bg-white/[0.06] p-1">
+                    {(
+                      [
+                        { id: "none", label: "Desactivado" },
+                        { id: "stremio-service", label: "Stremio Service" },
+                        { id: "torrserver", label: "TorrServer" },
+                      ] as const
+                    ).map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => handleEngineKindChange(o.id)}
+                        className={cx(
+                          "rounded-full px-3 py-1 text-xs font-semibold transition",
+                          engine.kind === o.id ? "bg-fg text-ink" : "text-muted hover:text-fg",
+                        )}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {engine.kind !== "none" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="url"
+                      autoComplete="off"
+                      value={engineUrl}
+                      onChange={(e) => {
+                        setEngineUrl(e.target.value);
+                        if (engineStatus) setEngineStatus(null);
+                      }}
+                      placeholder={ENGINE_DEFAULTS[engine.kind]}
+                      className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      disabled={testingEngine}
+                      onClick={() => void handleTestEngine()}
+                      className="rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold"
+                    >
+                      Probar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testingEngine}
+                      onClick={handleSaveEngine}
+                      className="rounded-full bg-fg px-4 py-2 text-xs font-bold text-ink"
+                    >
+                      Guardar
+                    </button>
+                    {engineStatus && (
+                      <p
+                        className={cx(
+                          "w-full text-xs",
+                          engineStatus.ok ? "text-match" : "text-danger",
+                        )}
+                      >
+                        {engineStatus.detail}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="url"
+                    autoComplete="off"
+                    value={proxyUrl}
+                    onChange={(e) => setProxyUrl(e.target.value)}
+                    placeholder="Proxy HLS opcional (https://...)"
+                    className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-accent"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveProxy}
+                    className="rounded-full bg-fg px-4 py-2 text-xs font-bold text-ink"
+                  >
+                    Guardar proxy
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-        </div>
+        )}
       </SectionCard>
     </div>
   );
@@ -512,8 +459,8 @@ function AddonLogo({ logo, name }: { logo?: string; name: string }) {
 
   if (!logo || failed) {
     return (
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/[0.06] refract text-muted">
-        <Puzzle className="size-5" />
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-muted">
+        <Puzzle className="size-4" />
       </span>
     );
   }
@@ -523,72 +470,38 @@ function AddonLogo({ logo, name }: { logo?: string; name: string }) {
       src={logo}
       alt={name}
       onError={() => setFailed(true)}
-      className="size-11 shrink-0 rounded-2xl bg-white/[0.06] object-cover refract"
+      className="size-9 shrink-0 rounded-full bg-white/[0.06] object-cover"
     />
   );
 }
 
 function SectionCard({
   title,
+  action,
   children,
-  icon,
   className,
 }: {
   title: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
-  icon?: React.ReactNode;
   className?: string;
 }) {
   return (
     <motion.section
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      className={cx("overflow-hidden rounded-3xl bg-white/[0.03] refract", className)}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      className={cx(
+        "overflow-hidden rounded-3xl border border-white/[0.07] bg-white/[0.03]",
+        className,
+      )}
     >
-      <h2 className="flex items-center gap-2 border-b border-line px-5 py-4 text-xs font-bold tracking-[0.16em] text-dim uppercase">
-        {icon}
-        {title}
-      </h2>
-      <div className="divide-y divide-line">{children}</div>
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
+        <h2 className="text-xs font-semibold tracking-wide text-muted">{title}</h2>
+        {action}
+      </div>
+      <div className="divide-y divide-white/[0.06]">{children}</div>
     </motion.section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-      <span className="font-semibold">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function Options<T extends string | number>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: Array<{ id: T; label: string }>;
-}) {
-  return (
-    <div className="flex flex-wrap justify-end gap-1 rounded-2xl bg-white/[0.06] p-1.5">
-      {options.map((o) => (
-        <button
-          key={String(o.id)}
-          type="button"
-          onClick={() => onChange(o.id)}
-          className={cx(
-            "rounded-full px-3 py-1.5 text-sm font-semibold transition",
-            value === o.id ? "bg-fg text-ink" : "text-muted hover:text-fg",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }

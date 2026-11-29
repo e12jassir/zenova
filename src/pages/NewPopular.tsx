@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { currentYear, genreLabel } from "../lib/cinemeta";
 import { cx, durationLabel, longDate, shortDate } from "../lib/format";
 import { useCatalog } from "../lib/hooks";
-import { actions, useProfileData } from "../lib/store";
+import { actions, useActiveProfile, useProfileData } from "../lib/store";
 import { ui } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
+import { ExploreSubnav } from "../components/ExploreSubnav";
 import { PageHeader, Segmented } from "../components/PageParts";
 import { GUTTER } from "../components/Rail";
 import { SmartImage, TitleLogo } from "../components/SmartImage";
@@ -14,12 +15,21 @@ import { SmartImage, TitleLogo } from "../components/SmartImage";
 type Tab = "releases" | "trending" | "top-series" | "top-movies";
 
 export function NewPopular() {
+  const kids = useActiveProfile()?.kids ?? false;
   const [tab, setTab] = useState<Tab>("releases");
   const year = currentYear();
-  const relMovies = useCatalog({ type: "movie", catalog: "year", genre: String(year) });
-  const relSeries = useCatalog({ type: "series", catalog: "year", genre: String(year) });
-  const topMovies = useCatalog({ type: "movie" });
-  const topSeries = useCatalog({ type: "series" });
+  const relMovies = useCatalog(
+    kids
+      ? { type: "movie", catalog: "top", genre: "Animation" }
+      : { type: "movie", catalog: "year", genre: String(year) },
+  );
+  const relSeries = useCatalog(
+    kids
+      ? { type: "series", catalog: "top", genre: "Animation" }
+      : { type: "series", catalog: "year", genre: String(year) },
+  );
+  const topMovies = useCatalog(kids ? { type: "movie", genre: "Animation" } : { type: "movie" });
+  const topSeries = useCatalog(kids ? { type: "series", genre: "Animation" } : { type: "series" });
 
   const { items, loading, ranked } = useMemo(() => {
     switch (tab) {
@@ -51,6 +61,7 @@ export function NewPopular() {
 
   return (
     <div className="pb-28">
+      <ExploreSubnav />
       <PageHeader
         eyebrow="Novedades populares"
         title="Lo nuevo y lo que todos ven"

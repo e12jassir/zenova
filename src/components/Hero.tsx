@@ -7,11 +7,13 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Star,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { genreLabel } from "../lib/cinemeta";
+import { useDocumentVisible } from "../lib/device";
 import { cx, durationLabel, yearLabel } from "../lib/format";
 import { useInView, useMeta } from "../lib/hooks";
 import { maturity, MATURITY_HINT } from "../lib/maturity";
@@ -30,8 +32,8 @@ import { YouTubeBackdrop } from "./YouTubeBackdrop";
 const SLIDE_MS = 9000;
 const TRAILER_DELAY_MS = 2200;
 const rise = {
-  hidden: { opacity: 0, y: 22 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.9, ease: EASE_GLIDE } },
+  hidden: { opacity: 0, y: 18 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.75, ease: EASE_GLIDE } },
 };
 
 /** Default eyebrow: platform wordmark + format, in tracked small caps. */
@@ -40,7 +42,7 @@ export function SourceEyebrow({ item, fallback }: { item: MediaItem; fallback?: 
   if (!item.source) return <span className="eyebrow text-fg/80">{fallback ?? kind}</span>;
   return (
     <span className="flex items-center gap-3">
-      <span className="h-[18px] text-fg">
+      <span className="h-[16px] text-fg sm:h-[18px]">
         <PlatformWordmark id={item.source} mono />
       </span>
       <span className="eyebrow text-fg/70">{kind}</span>
@@ -58,10 +60,11 @@ export function Hero({
   loading?: boolean;
 }) {
   const tvMode = useTvMode();
+  const docVisible = useDocumentVisible();
   const data = useProfileData();
   const aff = useAffinities(data);
-  const { autoplayPreviews, heroAutoAdvance, previewSound } = data.settings;
-  const overlayOpen = useUi((s) => Boolean(s.details || s.player));
+  const { autoplayPreviews, heroAutoAdvance, previewSound, reduceMotion } = data.settings;
+  const overlayOpen = useUi((s) => Boolean(s.details || s.player || s.guideOpen));
   const root = useRef<HTMLElement>(null);
   const onScreen = useInView(root, "-35% 0px", false);
 
@@ -78,7 +81,15 @@ export function Hero({
   );
   const item = details?.item ? { ...baseItem, ...details.item } : baseItem;
   const trailer = item?.trailers[0];
-  const canPlayVideo = !tvMode && autoplayPreviews && !overlayOpen && onScreen && Boolean(trailer);
+  const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 768;
+  const canPlayVideo =
+    !tvMode &&
+    !isMobileViewport &&
+    docVisible &&
+    autoplayPreviews &&
+    !overlayOpen &&
+    onScreen &&
+    Boolean(trailer);
 
   const go = (next: number) => {
     if (!items.length) return;
@@ -104,6 +115,8 @@ export function Hero({
 
   const autoAdvancing =
     heroAutoAdvance &&
+    docVisible &&
+    !reduceMotion &&
     items.length > 1 &&
     !hovered &&
     !playing &&
@@ -118,18 +131,18 @@ export function Hero({
   }, [index, autoAdvancing]);
 
   const frame = tvMode
-    ? "relative h-[60vh] w-full overflow-hidden bg-ink md:-ml-[84px] md:w-[calc(100%+84px)]"
-    : "relative h-[82vh] max-h-[980px] min-h-[560px] w-full overflow-hidden bg-ink sm:h-[88vh] md:-ml-[84px] md:w-[calc(100%+84px)]";
+    ? "relative h-[84vh] min-h-[560px] w-full overflow-hidden bg-ink"
+    : "relative h-[68dvh] max-h-[640px] min-h-[460px] w-full overflow-hidden bg-ink md:h-[86vh] md:max-h-[920px] md:min-h-[580px]";
 
   if (!item) {
     return (
       <section className={frame}>
-        <div className="skeleton absolute inset-0 opacity-50" />
-        <div className={cx("absolute bottom-[22%] left-0 space-y-5 md:left-[84px]", GUTTER)}>
-          <div className="skeleton h-3 w-40 rounded" />
-          <div className="skeleton h-28 w-[min(420px,70vw)] rounded-2xl" />
-          <div className="skeleton h-3.5 w-72 rounded" />
-          <div className="skeleton h-12 w-64 rounded-full" />
+        <div className="skeleton absolute inset-0 opacity-45" />
+        <div className={cx("absolute bottom-12 left-0 space-y-4 md:bottom-[198px]", GUTTER)}>
+          <div className="skeleton h-3 w-32 rounded-full" />
+          <div className="skeleton h-20 w-[min(340px,72vw)] rounded-2xl md:h-28" />
+          <div className="skeleton h-3.5 w-60 rounded-full" />
+          <div className="skeleton h-11 w-56 rounded-full" />
         </div>
         {!loading && (
           <div className="absolute inset-0 grid place-items-center text-muted">
@@ -162,10 +175,10 @@ export function Hero({
         <motion.div
           key={item.id}
           custom={dir}
-          initial={{ opacity: 0, x: `${dir * 4}%` }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: `${dir * -3}%` }}
-          transition={{ duration: 1.2, ease: EASE_SPRING }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.9, ease: EASE_SPRING }}
           className="absolute inset-0"
         >
           <div
@@ -173,11 +186,12 @@ export function Hero({
             style={{ opacity: playing ? 0 : 1 }}
           >
             <SmartImage
-              src={item.background}
+              src={item.background || item.poster}
+              fallbackSrc={item.poster || item.posterFallback}
               slot="hero"
               alt=""
               loading="eager"
-              className="animate-kenburns absolute inset-0 size-full object-cover"
+              className="animate-kenburns absolute inset-0 size-full object-cover object-top md:object-center"
             />
           </div>
           {videoOn && trailer && (
@@ -204,70 +218,90 @@ export function Hero({
         </motion.div>
       </AnimatePresence>
 
-      {/* Legibility scrims (tinted by the active palette's ink) */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink/90 via-ink/35 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink via-ink/55 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-ink/60 to-transparent" />
+      {/* Clean console scrims */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink/85 via-ink/30 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-ink/65 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-ink via-ink/70 to-transparent" />
 
-      <div className={cx("absolute inset-x-0 bottom-[19%] sm:bottom-[21%] md:left-[84px]", GUTTER)}>
+      <div
+        className={cx(
+          "absolute inset-x-0",
+          tvMode ? "bottom-[190px]" : "bottom-11 md:bottom-[194px]",
+          GUTTER,
+        )}
+      >
         <AnimatePresence mode="wait">
           <motion.div
             key={item.id}
             initial="hidden"
             animate="show"
-            exit={{ opacity: 0, y: -8, transition: { duration: 0.25 } }}
+            exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }}
             variants={{
               hidden: {},
-              show: { transition: { staggerChildren: 0.08, delayChildren: 0.2 } },
+              show: { transition: { staggerChildren: 0.06, delayChildren: 0.08 } },
             }}
-            className="max-w-[min(620px,90vw)]"
+            className="max-w-[min(560px,92vw)]"
           >
-            <motion.div variants={rise} className="mb-5">
+            <motion.div variants={rise} className="mb-2 flex flex-wrap items-center gap-2.5">
               {eyebrowFor ? eyebrowFor(item, index) : <SourceEyebrow item={item} />}
+              {item.imdbRating > 0 && (
+                <span className="numeric inline-flex items-center gap-1 text-xs font-bold text-accent">
+                  <Star className="size-3.5 fill-accent" />
+                  {item.imdbRating.toFixed(1)}
+                </span>
+              )}
             </motion.div>
+
             <motion.div variants={rise}>
               <motion.div
-                animate={{ scale: playing ? 0.8 : 1, y: playing ? 18 : 0 }}
-                transition={{ duration: 1.2, ease: EASE_SPRING }}
+                animate={{ scale: playing ? 0.84 : 1, y: playing ? 14 : 0 }}
+                transition={{ duration: 1, ease: EASE_SPRING }}
                 style={{ transformOrigin: "left bottom" }}
-                className="mb-6 h-[104px] w-[min(460px,80vw)] sm:h-[148px]"
+                className="mb-2.5 h-[68px] w-[min(340px,78vw)] sm:h-[96px] md:mb-3 md:h-[116px] md:w-[min(420px,76vw)]"
               >
                 <TitleLogo
                   item={item}
                   className="size-full"
-                  textClassName="text-[3.2rem] sm:text-[4.4rem] lg:text-[5.2rem]"
+                  textClassName="text-[2.1rem] sm:text-[3.2rem] lg:text-[4.1rem]"
                 />
               </motion.div>
             </motion.div>
+
             <motion.p
               variants={rise}
-              className="numeric mb-4 flex flex-wrap items-center gap-x-2 text-[15px] font-medium text-fg/85"
+              className="numeric mb-2.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-white/80 sm:text-[13px]"
             >
-              <span className="font-semibold text-match">{matchScore(item, aff)}% para ti</span>
+              <span className="font-bold text-match">{matchScore(item, aff)}% para ti</span>
               {meta.map((m) => (
                 <span key={m} className="flex items-center gap-2">
-                  <span className="text-fg/35">·</span>
+                  <span className="text-white/35">·</span>
                   {m}
                 </span>
               ))}
+              <span className="text-white/35">·</span>
+              <span title={MATURITY_HINT} className="text-white/70">
+                {maturity(item)}
+              </span>
             </motion.p>
+
             <motion.div variants={rise}>
               <motion.p
-                animate={{ opacity: playing ? 0 : 1, y: playing ? 10 : 0 }}
-                transition={{ duration: 0.8, ease: EASE_SPRING }}
-                className="mb-7 line-clamp-3 max-w-[56ch] text-[15px] leading-[1.6] text-fg/75 sm:text-base"
+                animate={{ opacity: playing ? 0 : 1, y: playing ? 8 : 0 }}
+                transition={{ duration: 0.7, ease: EASE_SPRING }}
+                className="mb-4 line-clamp-2 max-w-[50ch] text-xs leading-relaxed text-white/72 sm:text-sm"
               >
                 {item.synopsis}
               </motion.p>
             </motion.div>
-            <motion.div variants={rise} data-tv-row="hero" className="flex flex-wrap items-center gap-3">
+
+            <motion.div variants={rise} data-tv-row="hero" className="flex flex-wrap items-center gap-2.5">
               <PrimaryButton onClick={() => ui.play(item)}>
-                <Play className="size-5 fill-ink" />
+                <Play className="size-4 fill-ink" />
                 {resumable ? "Reanudar" : "Reproducir"}
               </PrimaryButton>
               <GlassButton onClick={() => ui.openDetails(item)}>
-                <Info className="size-5" />
-                Más información
+                <Info className="size-4" />
+                Detalles
               </GlassButton>
               <IconButton
                 size="lg"
@@ -282,13 +316,57 @@ export function Hero({
               >
                 {inList ? <Check className="size-5" /> : <Plus className="size-5" />}
               </IconButton>
+              {tvMode && items.length > 1 && (
+                <>
+                  <IconButton
+                    size="lg"
+                    label="Título destacado anterior"
+                    onClick={() => go(index - 1)}
+                  >
+                    <ChevronLeft className="size-5" />
+                  </IconButton>
+                  <IconButton
+                    size="lg"
+                    label="Siguiente título destacado"
+                    onClick={() => go(index + 1)}
+                  >
+                    <ChevronRight className="size-5" />
+                  </IconButton>
+                </>
+              )}
             </motion.div>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      {/* Right edge: audio control + flush maturity rating (Netflix / Max) */}
-      <div className="absolute right-5 bottom-[19%] flex items-center gap-4 sm:right-0 sm:bottom-[21%]">
+      {/* Mobile minimal slide indicators (< md) */}
+      {!tvMode && items.length > 1 && (
+        <div
+          className={cx(
+            "absolute inset-x-0 bottom-3.5 z-20 flex items-center gap-1.5 md:hidden",
+            GUTTER,
+          )}
+        >
+          {items.map((it, i) => {
+            const active = i === index;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => go(i)}
+                aria-label={`Ver destacado ${i + 1}: ${it.title}`}
+                className={cx(
+                  "h-1.5 rounded-full transition-all duration-300",
+                  active ? "w-6 bg-accent" : "w-1.5 bg-white/30",
+                )}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {/* Right edge: audio control (Desktop) */}
+      <div className=" absolute right-8 bottom-[202px] hidden items-center gap-3 md:flex lg:right-12">
         <AnimatePresence>
           {(playing || ended) && trailer && (
             <motion.div
@@ -313,54 +391,65 @@ export function Hero({
             </motion.div>
           )}
         </AnimatePresence>
-        <span
-          title={MATURITY_HINT}
-          className="numeric hidden h-10 items-center border-l-[3px] sm:flex border-fg/70 bg-ink/45 pr-8 pl-3.5 text-[15px] font-semibold text-fg backdrop-blur-md sm:pr-12 lg:pr-16"
-        >
-          {maturity(item)}
-        </span>
       </div>
 
+      {/* Desktop & TV Console Square Media Tile Dock (PS5 + Xbox Series X|S Signature) */}
       {items.length > 1 && (
-        <>
-          <div className="absolute inset-x-0 bottom-[12%] flex justify-center gap-1.5 sm:bottom-[13.5%] md:left-[84px]">
-            {items.map((it, i) => (
+        <div
+          data-tv-row="hero-dock"
+          className={cx(
+            "no-scrollbar absolute inset-x-0 bottom-5 z-20 items-end gap-3 overflow-x-auto pt-3 pb-1",
+            tvMode ? "flex" : "hidden md:flex",
+            GUTTER,
+          )}
+        >
+          {items.map((it, i) => {
+            const active = i === index;
+            return (
               <button
                 key={it.id}
-                tabIndex={-1}
-                onClick={() => go(i)}
-                aria-label={`Ir a ${it.title}`}
-                className="group/dot flex h-5 items-center px-0.5"
+                type="button"
+                onClick={() => (active ? ui.play(it) : go(i))}
+                onMouseEnter={() => go(i)}
+                onFocus={() => go(i)}
+                aria-label={`${it.title}${active ? " (seleccionado)" : ""}`}
+                aria-current={active ? "true" : undefined}
+                className={cx(
+                  "group/tile relative aspect-square shrink-0 overflow-hidden rounded-2xl border text-left transition-all duration-300 ease-[var(--ease-spring)]",
+                  active
+                    ? "w-[132px] border-2 border-focus shadow-[0_14px_34px_-10px_rgba(0,0,0,0.9)] lg:w-[146px]"
+                    : "w-[96px] border-white/12 opacity-70 hover:border-white/40 hover:opacity-100 lg:w-[104px]",
+                )}
               >
-                <span className="relative block h-[3px] w-7 overflow-hidden rounded-full bg-white/20 transition-opacity group-hover/dot:bg-white/35">
-                  {i === index && (
-                    <motion.span
-                      key={`${it.id}-${autoAdvancing}`}
-                      className="absolute inset-0 origin-left rounded-full bg-fg"
-                      initial={{ scaleX: autoAdvancing ? 0 : 1 }}
-                      animate={{ scaleX: 1 }}
-                      transition={{ duration: autoAdvancing ? SLIDE_MS / 1000 : 0, ease: "linear" }}
-                    />
+                <SmartImage
+                  src={it.poster || it.background}
+                  slot="card-poster"
+                  fallbackSrc={it.posterFallback}
+                  alt=""
+                  className="size-full object-cover object-top"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+                {active && (
+                  <motion.span
+                    key={`${it.id}-${autoAdvancing}`}
+                    className="absolute inset-x-0 top-0 h-[2.5px] origin-left bg-accent"
+                    initial={{ scaleX: autoAdvancing ? 0 : 1 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: autoAdvancing ? SLIDE_MS / 1000 : 0, ease: "linear" }}
+                  />
+                )}
+                <span
+                  className={cx(
+                    "absolute inset-x-2.5 bottom-2 truncate font-semibold tracking-tight text-white",
+                    active ? "text-xs" : "text-[10.5px]",
                   )}
+                >
+                  {it.title}
                 </span>
               </button>
-            ))}
-          </div>
-          {([-1, 1] as const).map((d) => (
-            <button
-              key={d}
-              tabIndex={-1}
-              onClick={() => go(index + d)}
-              aria-label={d === 1 ? "Siguiente" : "Anterior"}
-              className={cx(
-                "absolute top-1/2 hidden size-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-fg opacity-0 backdrop-blur-xl transition-opacity duration-500 group-hover/hero:opacity-100 refract lg:flex",
-                d === 1 ? "right-4" : "left-[100px]",
-              )}
-            >
-              {d === 1 ? <ChevronRight className="size-6" /> : <ChevronLeft className="size-6" />}
-            </button>
-          ))}
-        </>
+            );
+          })}
+        </div>
       )}
     </section>
   );

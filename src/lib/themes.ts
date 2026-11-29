@@ -11,6 +11,10 @@ export interface Palette {
   accent: string;
   accentHi: string;
   accentInk: string;
+  focus?: string;
+  danger?: string;
+  aura1?: string;
+  aura2?: string;
 }
 
 export type ThemeId = "ember" | "midnight" | "crimson" | "cobalt" | "aurora" | "jade";
@@ -25,59 +29,75 @@ export const THEMES: Record<ThemeId, { name: string; description: string; palett
       surface: "#1c1714",
       surfaceHi: "#29221d",
       fg: "#f5ede2",
-      muted: "#b8ab9b",
-      dim: "#85786a",
+      muted: "#c2b5a5",
+      dim: "#9c8e7e",
       accent: "#f0a640",
       accentHi: "#ffc372",
       accentInk: "#1a0f02",
+      focus: "#ffd28a",
+      danger: "#ff7373",
+      aura1: "rgba(240, 166, 64, 0.16)",
+      aura2: "rgba(180, 95, 28, 0.11)",
     },
   },
   midnight: {
     name: "Medianoche OLED",
-    description: "Negro puro y platino, al estilo tvOS.",
+    description: "Negro puro y platino de sala oscura.",
     palette: {
       ink: "#000000",
-      raised: "#0c0c0d",
-      surface: "#141416",
-      surfaceHi: "#1f1f22",
+      raised: "#0d0d0f",
+      surface: "#161619",
+      surfaceHi: "#222227",
       fg: "#f5f5f7",
-      muted: "#a1a1a6",
-      dim: "#6e6e73",
+      muted: "#b4b4bb",
+      dim: "#8e8e95",
       accent: "#f5f5f7",
       accentHi: "#ffffff",
       accentInk: "#000000",
+      focus: "#ffffff",
+      danger: "#ff7373",
+      aura1: "rgba(245, 245, 247, 0.10)",
+      aura2: "rgba(140, 145, 160, 0.08)",
     },
   },
   crimson: {
     name: "Carmesí",
     description: "Rojo de sala de cine, intenso y nocturno.",
     palette: {
-      ink: "#0a0606",
-      raised: "#150c0c",
-      surface: "#1e1213",
-      surfaceHi: "#2b1a1b",
+      ink: "#090506",
+      raised: "#140b0c",
+      surface: "#1e1113",
+      surfaceHi: "#2c191c",
       fg: "#f7eeee",
-      muted: "#bba7a8",
-      dim: "#866f71",
-      accent: "#e50914",
-      accentHi: "#ff4d55",
+      muted: "#c6b0b2",
+      dim: "#a18486",
+      accent: "#e5192c",
+      accentHi: "#ff5765",
       accentInk: "#ffffff",
+      focus: "#ffd6da",
+      danger: "#ff8a7a",
+      aura1: "rgba(229, 25, 44, 0.16)",
+      aura2: "rgba(130, 18, 28, 0.11)",
     },
   },
   cobalt: {
     name: "Cobalto",
     description: "Azul eléctrico con sombras índigo.",
     palette: {
-      ink: "#05060d",
-      raised: "#0c0f1d",
-      surface: "#131729",
-      surfaceHi: "#1d2238",
+      ink: "#050711",
+      raised: "#0c1021",
+      surface: "#13182e",
+      surfaceHi: "#1d2442",
       fg: "#eef0fb",
-      muted: "#a3a8c3",
-      dim: "#6c7191",
+      muted: "#aeb3cf",
+      dim: "#8a90b5",
       accent: "#6d7bff",
       accentHi: "#9aa4ff",
       accentInk: "#ffffff",
+      focus: "#b8c0ff",
+      danger: "#ff7373",
+      aura1: "rgba(109, 123, 255, 0.16)",
+      aura2: "rgba(54, 72, 175, 0.11)",
     },
   },
   aurora: {
@@ -86,35 +106,46 @@ export const THEMES: Record<ThemeId, { name: string; description: string; palett
     palette: {
       ink: "#040a10",
       raised: "#0a1520",
-      surface: "#10202d",
-      surfaceHi: "#19303f",
+      surface: "#10202e",
+      surfaceHi: "#193142",
       fg: "#eaf6fb",
-      muted: "#9fb8c4",
-      dim: "#66828f",
+      muted: "#a9c2ce",
+      dim: "#81a1b0",
       accent: "#2fd4e8",
       accentHi: "#8beef8",
       accentInk: "#031418",
+      focus: "#aef3fc",
+      danger: "#ff7373",
+      aura1: "rgba(47, 212, 232, 0.15)",
+      aura2: "rgba(22, 118, 145, 0.11)",
     },
   },
   jade: {
     name: "Jade",
-    description: "Verde esmeralda, sereno y elegante.",
+    description: "Verde esmeralda, sereno y preciso.",
     palette: {
       ink: "#050a08",
-      raised: "#0c1512",
-      surface: "#121e19",
-      surfaceHi: "#1b2c25",
+      raised: "#0c1612",
+      surface: "#13211b",
+      surfaceHi: "#1c3128",
       fg: "#edf7f2",
-      muted: "#a0b8ac",
-      dim: "#688276",
+      muted: "#abc2b7",
+      dim: "#83a193",
       accent: "#3ddc97",
       accentHi: "#8cf2c5",
       accentInk: "#04140d",
+      focus: "#a7f8d3",
+      danger: "#ff7373",
+      aura1: "rgba(61, 220, 151, 0.15)",
+      aura2: "rgba(24, 118, 78, 0.11)",
     },
   },
 };
 
-const VAR_MAP: Record<keyof Palette, string> = {
+const VAR_MAP: Record<
+  "ink" | "raised" | "surface" | "surfaceHi" | "fg" | "muted" | "dim" | "accent" | "accentHi" | "accentInk",
+  string
+> = {
   ink: "--color-ink",
   raised: "--color-raised",
   surface: "--color-surface",
@@ -129,8 +160,13 @@ const VAR_MAP: Record<keyof Palette, string> = {
 
 export function applyPalette(p: Palette) {
   const root = document.documentElement.style;
-  for (const key of Object.keys(VAR_MAP) as Array<keyof Palette>)
+  for (const key of Object.keys(VAR_MAP) as Array<keyof typeof VAR_MAP>) {
     root.setProperty(VAR_MAP[key], p[key]);
+  }
+  root.setProperty("--color-focus", p.focus ?? p.accentHi ?? p.accent);
+  root.setProperty("--color-danger", p.danger ?? "#ff7373");
+  root.setProperty("--zen-aura-1", p.aura1 ?? `color-mix(in oklab, ${p.accent} 16%, transparent)`);
+  root.setProperty("--zen-aura-2", p.aura2 ?? `color-mix(in oklab, ${p.accent} 10%, transparent)`);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", p.ink);
 }
 

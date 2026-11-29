@@ -20,6 +20,7 @@ import { cx } from "../lib/format";
 import { navigate } from "../lib/router";
 import { actions, useActiveProfile, useProfileData } from "../lib/store";
 import { statistics } from "../lib/taste";
+import { resolveProfileAtmosphere } from "../lib/universes";
 import { ui } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
 import { Avatar } from "../components/Avatar";
@@ -32,6 +33,7 @@ export function Me() {
   const cloud = useCloud();
   const stats = statistics(data);
   if (!profile) return null;
+  const atmosphere = resolveProfileAtmosphere(profile, data.settings);
   const hours = Math.floor(stats.watchedMinutes / 60);
   const resolve = (ids: string[]) =>
     ids.map((id) => data.meta[id]).filter((x): x is MediaItem => Boolean(x));
@@ -46,46 +48,72 @@ export function Me() {
   return (
     <div className="pb-28">
       <section className="relative pt-28 pb-12 md:pt-16">
-        <div className="pointer-events-none absolute -top-40 -left-20 size-[640px] rounded-full bg-[radial-gradient(closest-side,rgba(240,166,64,0.18),transparent)]" />
-        <div className={cx("relative flex flex-col gap-8 sm:flex-row sm:items-end", GUTTER)}>
+        {atmosphere.bannerUrl && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-72 overflow-hidden">
+            <img
+              src={atmosphere.bannerUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              decoding="async"
+              className="size-full object-cover object-top opacity-25"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-ink/40 via-ink/75 to-ink" />
+          </div>
+        )}
+        <div
+          className="pointer-events-none absolute -top-40 -left-20 size-[640px] rounded-full"
+          style={{
+            background: "radial-gradient(closest-side, var(--zen-aura-1), transparent)",
+          }}
+        />
+        <div className={cx("relative flex flex-col gap-6 sm:flex-row sm:items-end", GUTTER)}>
           <motion.div
-            initial={{ scale: 0.8, opacity: 0, rotate: -6 }}
-            animate={{ scale: 1, opacity: 1, rotate: 0 }}
-            transition={{ duration: 0.55, ease: [0.32, 0.72, 0, 1] }}
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
+            className="w-fit rounded-full p-[3px] ring-2 ring-accent shadow-2xl shadow-black/60"
           >
             <Avatar
               index={profile.avatar}
-              className="size-32 shadow-2xl shadow-black/60 sm:size-40"
+              imageUrl={profile.avatarImage}
+              universeId={profile.universeId}
+              alt={profile.name}
+              rounded="rounded-full"
+              className="size-24 sm:size-32"
             />
           </motion.div>
           <div className="flex-1">
-            <div className="mb-2 text-xs font-bold tracking-[0.18em] text-accent uppercase">
-              Mi cuenta
+            <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
+              <span>{profile.kids ? "Perfil infantil" : "Perfil"}</span>
+              {atmosphere.universe && (
+                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-fg">
+                  {atmosphere.universe.characterName} · {atmosphere.universe.name}
+                </span>
+              )}
             </div>
-            <h1 className="mb-3 display text-5xl tracking-tight sm:text-7xl">{profile.name}</h1>
-            <p className="text-muted">
-              {profile.kids ? "Perfil infantil · " : ""}
+            <h1 className="mb-2 display text-4xl tracking-tight sm:text-6xl">{profile.name}</h1>
+            <p className="text-xs text-muted sm:text-sm">
               {stats.watched} títulos vistos · {stats.list} en tu lista · {stats.rated} calificados
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => ui.editProfile(null)}
-              className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-sm font-bold text-ink transition hover:scale-105"
-            >
-              <Plus className="size-4" /> Crear perfil
-            </button>
-            <button
               onClick={() => ui.editProfile(profile.id)}
-              className="inline-flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-bold transition hover:bg-white/20"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-fg px-5 py-2 text-xs font-bold text-ink transition hover:bg-white sm:text-sm"
             >
-              <Pencil className="size-4" /> Editar
+              <Pencil className="size-3.5" /> Personaje y perfil
             </button>
             <button
               onClick={() => actions.signOut()}
-              className="inline-flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-bold transition hover:bg-white/20"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-4 py-2 text-xs font-semibold transition hover:bg-white/[0.12] sm:text-sm"
             >
-              <Repeat className="size-4" /> Cambiar
+              <Repeat className="size-3.5" /> Cambiar
+            </button>
+            <button
+              onClick={() => ui.editProfile(null)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-4 py-2 text-xs font-semibold transition hover:bg-white/[0.12] sm:text-sm"
+            >
+              <Plus className="size-3.5" /> Nuevo
             </button>
           </div>
         </div>

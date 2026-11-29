@@ -1,237 +1,219 @@
-import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Film, Search, Star, Tv, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { searchAll } from "../lib/cinemeta";
+import { Search, Settings } from "lucide-react";
+import { useEffect, useState } from "react";
 import { cx } from "../lib/format";
-import { useDebounced, useKidsFilter } from "../lib/hooks";
-import { EASE_SPRING } from "../lib/motion";
-import { navigate, useRoute } from "../lib/router";
-import type { MediaItem } from "../lib/types";
+import { navigate, routeHref, useRoute } from "../lib/router";
+import { useActiveProfile, useSettings } from "../lib/store";
+import { useTvMode } from "../lib/tv-mode";
+import { getUniverse } from "../lib/universes";
 import { ui } from "../lib/ui";
-import { SmartImage } from "./SmartImage";
+import { Avatar } from "./Avatar";
+import { PRIMARY_NAV } from "./Sidebar";
+
+function useClock24() {
+  const format = () =>
+    new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const [clock, setClock] = useState(format);
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(format()), 20_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return clock;
+}
 
 export function TopBar() {
   const route = useRoute();
-  const [value, setValue] = useState("");
-  const [focused, setFocused] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<MediaItem[]>([]);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const debounced = useDebounced(value.trim(), 220);
-  const kidsFilter = useKidsFilter();
+  const tvMode = useTvMode();
+  const profile = useActiveProfile();
+  const settings = useSettings();
+  const clock = useClock24();
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    if (route.name !== "search") {
-      setValue("");
-      setOpen(false);
-      setResults([]);
-    }
-  }, [route.name]);
+    const onScroll = () => setScrolled(window.scrollY > 18);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as Node)) {
-        setOpen(false);
-        setFocused(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        inputRef.current?.blur();
-      }
-    };
-    window.addEventListener("mousedown", onPointer);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  if (!profile) return null;
 
-  useEffect(() => {
-    if (debounced.length < 2) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    searchAll(debounced)
-      .catch(() => [] as MediaItem[])
-      .then((items) => {
-        if (!alive) return;
-        setResults(kidsFilter(items).slice(0, 6));
-        setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [debounced, kidsFilter]);
-
-  if (
-    route.name === "search" ||
-    route.name === "list" ||
-    route.name === "me" ||
-    route.name === "settings"
-  ) {
-    return null;
-  }
-
-  const showDropdown = open && value.trim().length >= 2;
-  const isBrowse = route.name === "movies" || route.name === "series";
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = value.trim();
-    setOpen(false);
-    inputRef.current?.blur();
-    navigate({ name: "search", q: q || undefined });
-  };
+  const universe = getUniverse(profile.universeId);
+  const followUniverse = settings.followUniverseTheme !== false;
+  const subLabel = profile.kids
+    ? "Infantil"
+    : universe && followUniverse
+      ? universe.characterName
+      : null;
 
   return (
-    <div
+    <header
       className={cx(
-        "pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center pr-[72px] pl-4 pt-4 md:pr-4 md:pl-[84px]",
-        isBrowse ? "md:top-[72px] md:z-20 md:pt-3" : "md:z-30",
+        "pointer-events-none fixed inset-x-0 top-0 z-40 px-4 pt-[max(0.65rem,var(--safe-top))] transition-[background-color,border-color,padding] duration-300 sm:px-8 lg:px-12 md:pt-4",
+        scrolled
+          ? "border-b border-white/[0.06] bg-ink/88 pb-3 backdrop-blur-xl"
+          : "bg-gradient-to-b from-black/85 via-black/40 to-transparent pb-5",
       )}
     >
-      <div
-        ref={containerRef}
-        className={cx(
-          "pointer-events-auto relative w-full transition-all duration-300",
-          focused || showDropdown ? "max-w-lg" : "max-w-sm sm:max-w-md",
-        )}
-      >
-        <form
-          onSubmit={submit}
-          data-tv-row="topbar"
-          className={cx(
-            "glass flex h-12 w-full items-center gap-3 rounded-full px-5 transition-all duration-300",
-            (focused || showDropdown) && "shadow-[0_20px_60px_-10px_rgba(0,0,0,0.85)]",
-          )}
-        >
-          <Search
-            className={cx(
-              "size-4 shrink-0 transition",
-              focused || showDropdown ? "text-accent" : "text-muted",
-            )}
-          />
-          <input
-            ref={inputRef}
-            value={value}
-            onFocus={() => {
-              setFocused(true);
-              setOpen(true);
-            }}
-            onBlur={() => setFocused(false)}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setOpen(true);
-            }}
-            placeholder="Buscar películas, series..."
-            aria-label="Buscar películas o series"
-            className="min-w-0 flex-1 bg-transparent text-sm font-medium text-fg placeholder:text-dim outline-none"
-          />
-          {value ? (
+      {/* 1. ANDROID / MOBILE HEADER (< md & !tvMode) — PS App & Xbox Minimal */}
+      {!tvMode && (
+        <div className="pointer-events-auto flex items-center justify-between gap-3 md:hidden">
+          <button
+            type="button"
+            onClick={() => ui.openGuide()}
+            aria-label={`Perfil y centro rápido · ${profile.name}`}
+            className="group flex min-h-11 min-w-0 items-center gap-2.5 rounded-full py-1 pr-3 text-left transition active:scale-95"
+          >
+            <span className="relative shrink-0 rounded-full p-[2px] ring-2 ring-accent/80 transition group-hover:ring-accent">
+              <Avatar
+                index={profile.avatar}
+                imageUrl={profile.avatarImage}
+                universeId={profile.universeId}
+                alt={profile.name}
+                rounded="rounded-full"
+                className="size-8"
+              />
+              <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-match ring-2 ring-ink" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block max-w-[132px] truncate text-[13.5px] font-bold tracking-[-0.01em] text-white">
+                {profile.name}
+              </span>
+              {subLabel && (
+                <span className="block max-w-[132px] truncate text-[10.5px] font-semibold text-white/65">
+                  {subLabel}
+                </span>
+              )}
+            </span>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                setValue("");
-                setResults([]);
-                inputRef.current?.focus();
-              }}
-              aria-label="Limpiar búsqueda"
-              className="rounded-full p-1 text-muted hover:text-fg"
-            >
-              <X className="size-3.5" />
-            </button>
-          ) : (
-            <kbd className="hidden rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold text-dim sm:inline-block">
-              /
-            </kbd>
-          )}
-        </form>
-
-        <AnimatePresence>
-          {showDropdown && (
-            <motion.div
-              initial={{ opacity: 0, y: -6, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.98 }}
-              transition={{ duration: 0.2, ease: EASE_SPRING }}
-              className="glass absolute inset-x-0 top-14 z-40 overflow-hidden rounded-3xl p-2"
-            >
-              {loading && results.length === 0 ? (
-                <div className="px-3 py-4 text-center text-xs font-medium text-muted">
-                  Buscando...
-                </div>
-              ) : results.length === 0 ? (
-                <div className="px-3 py-4 text-center text-xs font-medium text-muted">
-                  Sin resultados para «{value.trim()}»
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  {results.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        ui.openDetails(item);
-                      }}
-                      className="flex w-full items-center gap-3 rounded-2xl p-1.5 text-left transition hover:bg-white/[0.08]"
-                    >
-                      <SmartImage
-                        src={item.poster}
-                        fallbackSrc={item.posterFallback}
-                        alt={item.title}
-                        className="h-14 w-10 shrink-0 rounded-xl bg-surface object-cover"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-fg">{item.title}</div>
-                        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
-                          <span className="inline-flex items-center gap-1">
-                            {item.type === "movie" ? (
-                              <Film className="size-3 text-accent" />
-                            ) : (
-                              <Tv className="size-3 text-accent" />
-                            )}
-                            {item.type === "movie" ? "Película" : "Serie"}
-                          </span>
-                          {item.year && <span>· {item.year}</span>}
-                          {item.imdbRating ? (
-                            <span className="inline-flex items-center gap-0.5 text-accent">
-                              · <Star className="size-3 fill-accent" /> {item.imdbRating.toFixed(1)}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-
-                  <div className="my-1 h-px bg-white/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const q = value.trim();
-                      setOpen(false);
-                      navigate({ name: "search", q });
-                    }}
-                    className="flex w-full items-center justify-between rounded-2xl px-3 py-2 text-xs font-bold text-accent transition hover:bg-white/[0.08]"
-                  >
-                    <span>Ver todos los resultados para «{value.trim()}»</span>
-                    <ArrowRight className="size-3.5" />
-                  </button>
-                </div>
+              onClick={() => navigate({ name: "search" })}
+              aria-label="Buscar"
+              className={cx(
+                "flex size-10 items-center justify-center rounded-full border transition active:scale-95",
+                route.name === "search"
+                  ? "border-accent/50 bg-accent/15 text-accent"
+                  : "border-white/10 bg-black/35 text-white/85 backdrop-blur-md hover:text-white",
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+            >
+              <Search className="size-[18px]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ name: "settings" })}
+              aria-label="Ajustes"
+              className={cx(
+                "flex size-10 items-center justify-center rounded-full border transition active:scale-95",
+                route.name === "settings"
+                  ? "border-accent/50 bg-accent/15 text-accent"
+                  : "border-white/10 bg-black/35 text-white/85 backdrop-blur-md hover:text-white",
+              )}
+            >
+              <Settings className="size-[18px]" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. DESKTOP & SMART TV CONSOLE HUD (PS5 + Xbox Series X|S) */}
+      <div
+        data-tv-row="topbar"
+        className={cx(
+          "pointer-events-auto items-center justify-between gap-4",
+          tvMode ? "flex" : "hidden md:flex",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-6 lg:gap-8">
+          <button
+            type="button"
+            onClick={() => ui.openGuide()}
+            aria-label={`Perfil ${profile.name} · Centro rápido`}
+            className="group flex shrink-0 items-center gap-2.5 rounded-full py-1 pr-3 text-left transition hover:opacity-95"
+          >
+            <span className="relative shrink-0 rounded-full p-[2px] ring-2 ring-accent/80 transition group-hover:ring-accent">
+              <Avatar
+                index={profile.avatar}
+                imageUrl={profile.avatarImage}
+                universeId={profile.universeId}
+                alt={profile.name}
+                rounded="rounded-full"
+                className="size-9"
+              />
+              <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-match ring-2 ring-ink" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block max-w-[120px] truncate text-xs font-bold text-white">
+                {profile.name}
+              </span>
+              {subLabel && (
+                <span className="block max-w-[120px] truncate text-[10.5px] font-medium text-white/65">
+                  {subLabel}
+                </span>
+              )}
+            </span>
+          </button>
+
+          <nav
+            aria-label="Navegación principal"
+            className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-full border border-white/10 bg-black/35 p-1 backdrop-blur-xl"
+          >
+            {PRIMARY_NAV.map((item) => {
+              const active = item.match.includes(route.name);
+              return (
+                <a
+                  key={item.label}
+                  href={routeHref(item.route)}
+                  aria-current={active ? "page" : undefined}
+                  className={cx(
+                    "relative shrink-0 rounded-full px-4 py-1.5 text-[13.5px] font-semibold tracking-[-0.01em] whitespace-nowrap transition",
+                    active
+                      ? "bg-white/14 text-white"
+                      : "text-white/65 hover:text-white",
+                  )}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate({ name: "search" })}
+            aria-label="Buscar (tecla /)"
+            title="Buscar (/)"
+            className={cx(
+              "flex size-10 items-center justify-center rounded-full border transition",
+              route.name === "search"
+                ? "border-accent/50 bg-accent/15 text-accent"
+                : "border-white/10 bg-black/35 text-white/80 backdrop-blur-md hover:border-white/25 hover:text-white",
+            )}
+          >
+            <Search className="size-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate({ name: "settings" })}
+            aria-label="Ajustes"
+            title="Ajustes"
+            className={cx(
+              "flex size-10 items-center justify-center rounded-full border transition",
+              route.name === "settings"
+                ? "border-accent/50 bg-accent/15 text-accent"
+                : "border-white/10 bg-black/35 text-white/80 backdrop-blur-md hover:border-white/25 hover:text-white",
+            )}
+          >
+            <Settings className="size-[18px]" />
+          </button>
+          <span className="numeric pl-1.5 text-sm font-semibold text-white/85">
+            {clock}
+          </span>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }

@@ -12,6 +12,7 @@ import { useActiveProfile } from "../lib/store";
 import type { MediaItem, MediaType } from "../lib/types";
 import { Hero } from "../components/Hero";
 import { ContinueRail } from "../components/HomeRails";
+import { ExploreSubnav } from "../components/ExploreSubnav";
 import { MediaGrid } from "../components/PageParts";
 import { GUTTER, SourceRail } from "../components/Rail";
 import { Top10Module } from "../components/Top10";
@@ -51,7 +52,6 @@ function catalogQuery(
   kids: boolean,
 ): CatalogQuery {
   const g = genre ?? (kids ? "Animation" : undefined);
-  // The "year" catalog is keyed by year, so genre filtering happens client-side.
   if (sort === "recent") return { type, catalog: "year", genre: String(currentYear()) };
   return { type, catalog: CATALOG_FOR[sort], genre: g };
 }
@@ -61,7 +61,6 @@ export function Browse({ type }: { type: MediaType }) {
   const [genre, setGenre] = useState<string | null>(null);
   const [sort, setSort] = useState<SortMode>("trending");
   const [view, setView] = useState<View>("rails");
-  const [scrolled, setScrolled] = useState(false);
   const label = type === "movie" ? "Películas" : "Series";
 
   useEffect(() => {
@@ -69,13 +68,6 @@ export function Browse({ type }: { type: MediaType }) {
     setSort("trending");
     setView("rails");
   }, [type]);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 30);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   const main = catalogQuery(type, sort, genre, kids);
   const genreFilter = useMemo(
@@ -93,17 +85,31 @@ export function Browse({ type }: { type: MediaType }) {
 
   return (
     <div className="pb-28">
-      {/* Editorial filter bar */}
-      <div className={cx("relative z-10 mt-[76px] md:sticky md:top-0 md:z-30 md:mt-0")}>
-        <div
-          className={cx(
-            "glass absolute inset-0 hidden transition-opacity duration-500 refract md:block",
-            scrolled || view === "grid" ? "opacity-100" : "opacity-0",
-          )}
-        />
-        <div className={cx("relative flex flex-wrap items-center gap-x-6 gap-y-3 py-4", GUTTER)}>
-          <h1 className="display text-[1.9rem] sm:text-[2.3rem]">{label}</h1>
-          <div className="no-scrollbar flex items-center gap-1 overflow-x-auto max-md:-mx-5 max-md:w-[calc(100%+2.5rem)] max-md:px-5 md:-mx-1 md:max-w-full md:px-1">
+      {view === "rails" ? (
+        <div className="relative">
+          <ExploreSubnav floating />
+          <Hero
+            items={heroItems}
+            loading={heroSource.loading}
+            eyebrowFor={() => (
+              <span className="eyebrow text-fg/80">
+                {label}
+                {genre ? ` · ${genreLabel(genre)}` : ""} · {sortLabel}
+              </span>
+            )}
+          />
+        </div>
+      ) : (
+        <div className="md:pt-20">
+          <ExploreSubnav />
+        </div>
+      )}
+
+      {/* Clean Console Filter Bar (sits cleanly below Hero in rails view, or at top in grid view) */}
+      <div className="sticky top-[calc(3.35rem+var(--safe-top))] z-30 border-b border-white/[0.06] bg-ink/88 backdrop-blur-xl md:top-[68px]">
+        <div className={cx("flex flex-wrap items-center gap-x-5 gap-y-2.5 py-3", GUTTER)}>
+          <h1 className="display hidden text-2xl md:block">{label}</h1>
+          <div className="no-scrollbar flex items-center gap-1 overflow-x-auto max-md:-mx-5 max-md:w-[calc(100%+2.5rem)] max-md:px-5 md:max-w-full">
             {chips.map((c) => {
               const active = genre === c.id;
               return (
@@ -112,14 +118,14 @@ export function Browse({ type }: { type: MediaType }) {
                   onClick={() => setGenre(c.id)}
                   aria-pressed={active}
                   className={cx(
-                    "relative h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold",
+                    "relative h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition",
                     active ? "text-ink" : "text-fg/70 hover:text-fg",
                   )}
                 >
                   {active && (
                     <motion.span
                       layoutId={`genre-${type}`}
-                      transition={{ duration: 0.5, ease: EASE_SPRING }}
+                      transition={{ duration: 0.4, ease: EASE_SPRING }}
                       className="absolute inset-0 rounded-full bg-fg"
                     />
                   )}
@@ -129,21 +135,21 @@ export function Browse({ type }: { type: MediaType }) {
             })}
           </div>
           <div className="flex items-center gap-2 max-md:no-scrollbar max-md:-mx-5 max-md:w-[calc(100%+2.5rem)] max-md:overflow-x-auto max-md:px-5 lg:ml-auto">
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] p-1 refract">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] p-1">
               {SORTS.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => setSort(s.id)}
                   aria-pressed={sort === s.id}
                   className={cx(
-                    "relative h-8 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold md:px-3 md:text-[13px]",
+                    "relative h-7 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
                     sort === s.id ? "text-ink" : "text-muted hover:text-fg",
                   )}
                 >
                   {sort === s.id && (
                     <motion.span
                       layoutId={`sort-${type}`}
-                      transition={{ duration: 0.5, ease: EASE_SPRING }}
+                      transition={{ duration: 0.4, ease: EASE_SPRING }}
                       className="absolute inset-0 rounded-full bg-fg"
                     />
                   )}
@@ -152,7 +158,7 @@ export function Browse({ type }: { type: MediaType }) {
               ))}
             </div>
             <div
-              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] p-1 refract"
+              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] p-1"
               role="group"
               aria-label="Vista"
             >
@@ -169,18 +175,18 @@ export function Browse({ type }: { type: MediaType }) {
                   aria-label={name}
                   title={name}
                   className={cx(
-                    "relative flex size-8 items-center justify-center rounded-full",
+                    "relative flex size-7 items-center justify-center rounded-full",
                     view === id ? "text-ink" : "text-muted hover:text-fg",
                   )}
                 >
                   {view === id && (
                     <motion.span
                       layoutId={`view-${type}`}
-                      transition={{ duration: 0.5, ease: EASE_SPRING }}
+                      transition={{ duration: 0.4, ease: EASE_SPRING }}
                       className="absolute inset-0 rounded-full bg-fg"
                     />
                   )}
-                  <Icon className="relative size-4" />
+                  <Icon className="relative size-3.5" />
                 </button>
               ))}
             </div>
@@ -195,22 +201,10 @@ export function Browse({ type }: { type: MediaType }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
+            transition={{ duration: 0.3 }}
           >
-            <div className="md:-mt-[78px]">
-              <Hero
-                items={heroItems}
-                loading={heroSource.loading}
-                eyebrowFor={() => (
-                  <span className="eyebrow text-fg/80">
-                    {label}
-                    {genre ? ` · ${genreLabel(genre)}` : ""} · {sortLabel}
-                  </span>
-                )}
-              />
-            </div>
             <DedupeScope key={`${type}-${genre}-${sort}`}>
-              <div className="relative z-10 -mt-14 space-y-9 sm:-mt-20 sm:space-y-11">
+              <div className="relative z-10 mt-6 space-y-8 sm:space-y-11">
                 {!genre && sort === "trending" && (
                   <ContinueRail title={`Continuar viendo ${label.toLowerCase()}`} type={type} />
                 )}
@@ -272,10 +266,10 @@ export function Browse({ type }: { type: MediaType }) {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.4 }}
-            className="pt-8"
+            transition={{ duration: 0.35 }}
+            className="pt-6"
           >
-            <p className={cx("numeric mb-6 text-sm text-muted", GUTTER)}>
+            <p className={cx("numeric mb-5 text-xs font-medium text-muted sm:text-sm", GUTTER)}>
               {genre ? genreLabel(genre) : "Todos los géneros"} · {sortLabel}
               {!paged.loading && ` · ${paged.items.length} títulos`}
             </p>

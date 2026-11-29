@@ -75,13 +75,12 @@ const posInt = (v: unknown) => {
 };
 
 export const upgradeImageUrl = (url: string, id?: string): string => {
-  if (!url) return id ? `https://images.metahub.space/background/orig/${id}/img` : "";
+  if (!url) return id ? `https://images.metahub.space/background/large/${id}/img` : "";
   return url
-    .replace("/background/medium/", "/background/orig/")
-    .replace("/background/large/", "/background/orig/")
-    .replace("/t/p/w500/", "/t/p/original/")
-    .replace("/t/p/w780/", "/t/p/original/")
-    .replace("/t/p/w1280/", "/t/p/original/");
+    .replace("/background/orig/", "/background/large/")
+    .replace("/background/medium/", "/background/large/")
+    .replace("/t/p/w500/", "/t/p/w1280/")
+    .replace("/t/p/w780/", "/t/p/w1280/");
 };
 
 export type ImageSlot = "card-landscape" | "card-poster" | "hero";
@@ -104,7 +103,7 @@ export function optimizeImageUrl(
       tv ? "/t/p/w342/" : "/t/p/w500/",
     );
   }
-  if (slot === "hero" && tv) {
+  if (slot === "hero") {
     return url
       .replace("/t/p/original/", "/t/p/w1280/")
       .replace("/background/orig/", "/background/large/");
@@ -114,7 +113,7 @@ export function optimizeImageUrl(
 
 const metahub = (kind: "background" | "logo" | "poster", id: string) =>
   kind === "background"
-    ? `https://images.metahub.space/background/orig/${id}/img`
+    ? `https://images.metahub.space/background/large/${id}/img`
     : `https://images.metahub.space/${kind}/medium/${id}/img`;
 
 export const toItem = (raw: Raw, fallback: MediaType): MediaItem | null => {

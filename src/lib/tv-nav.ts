@@ -381,6 +381,10 @@ export function useTvNavigation() {
         ui.resolvePin(false);
         return;
       }
+      if (state.guideOpen) {
+        ui.closeGuide();
+        return;
+      }
       if (state.accountModal) {
         ui.closeAccountModal();
         return;
@@ -422,6 +426,11 @@ export function useTvNavigation() {
         if (state.pinRequest) {
           e.preventDefault();
           ui.resolvePin(false);
+          return;
+        }
+        if (state.guideOpen) {
+          e.preventDefault();
+          ui.closeGuide();
           return;
         }
         if (state.accountModal) {
@@ -553,7 +562,9 @@ export function useTvNavigation() {
 
     const syncFromUi = () => {
       const s = uiStore.get();
-      const hasModal = Boolean(s.details || s.pinRequest || s.accountModal || s.profileEditor);
+      const hasModal = Boolean(
+        s.details || s.pinRequest || s.guideOpen || s.accountModal || s.profileEditor,
+      );
       const hasPlayer = Boolean(s.player);
 
       const modalOpened = hasModal && !modalOpenRef.current;
@@ -574,7 +585,11 @@ export function useTvNavigation() {
 
     const initial = uiStore.get();
     const hasModal = Boolean(
-      initial.details || initial.pinRequest || initial.accountModal || initial.profileEditor,
+      initial.details ||
+        initial.pinRequest ||
+        initial.guideOpen ||
+        initial.accountModal ||
+        initial.profileEditor,
     );
     const hasPlayer = Boolean(initial.player);
     modalOpenRef.current = hasModal;

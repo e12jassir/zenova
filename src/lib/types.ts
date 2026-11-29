@@ -64,6 +64,8 @@ export interface Profile {
   id: string;
   name: string;
   avatar: number;
+  avatarImage?: string;
+  universeId?: string;
   kids: boolean;
   pin?: string;
 }
@@ -113,6 +115,7 @@ export interface ProfileSettings {
   subtitles: "off" | "es" | "en";
   playbackRate: number;
   theme: import("./themes").ThemeId;
+  followUniverseTheme?: boolean;
   jellyfin?: JellyfinConfig;
   addons: StremioAddonConfig[];
   localEngine: LocalEngineConfig;

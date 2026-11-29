@@ -7,6 +7,7 @@ import { useCatalog, usePagedCatalog } from "../lib/hooks";
 import { navigate } from "../lib/router";
 import { useActiveProfile } from "../lib/store";
 import type { MediaType } from "../lib/types";
+import { ExploreSubnav } from "../components/ExploreSubnav";
 import { HUBS, HubTile, MediaGrid, PageHeader, Segmented } from "../components/PageParts";
 import { GUTTER } from "../components/Rail";
 import { SmartImage } from "../components/SmartImage";
@@ -18,6 +19,7 @@ export function Categories() {
   const hubs = profile?.kids ? HUBS.filter((h) => KIDS_HUBS.includes(h.genre)) : HUBS;
   return (
     <div className="pb-28">
+      <ExploreSubnav />
       <PageHeader
         eyebrow="Explorar"
         title="Categorías"

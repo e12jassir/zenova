@@ -12,22 +12,34 @@ import { useEffect, useState } from "react";
 import { getCatalog } from "../lib/cinemeta";
 import { cloudActions, useCloud } from "../lib/cloud";
 import { cx } from "../lib/format";
-import { actions, useProfiles } from "../lib/store";
+import { actions, useProfileAtmospheres, useProfiles } from "../lib/store";
+import { applyPalette, THEMES } from "../lib/themes";
+import { useTvMode } from "../lib/tv-mode";
 import { ui } from "../lib/ui";
 import type { Profile } from "../lib/types";
 import { Avatar } from "./Avatar";
 import { BrandMark, Wordmark } from "./Brand";
 import { CloudAuthForm } from "./CloudAuthForm";
+import { UniverseBackdrop } from "./UniverseBackdrop";
 
 const MAX_PROFILES = 5;
 
 export function ProfileGate() {
   const profiles = useProfiles();
+  const profileAtmospheres = useProfileAtmospheres();
   const cloud = useCloud();
+  const tvMode = useTvMode();
   const [manage, setManage] = useState(false);
   const [entering, setEntering] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const showAuthWelcome = !cloud.token && !cloud.guestMode && profiles.length === 0;
+  const activePreviewId = previewId ?? profiles[0]?.id;
+  const activePreviewAtm = activePreviewId ? profileAtmospheres[activePreviewId] : undefined;
+
+  useEffect(() => {
+    applyPalette(activePreviewAtm?.palette ?? THEMES.ember.palette);
+  }, [activePreviewAtm]);
 
   const enter = (p: Profile) => {
     if (entering) return;
@@ -35,7 +47,7 @@ export function ProfileGate() {
     window.setTimeout(() => {
       actions.selectProfile(p.id);
       window.scrollTo(0, 0);
-    }, 220);
+    }, tvMode ? 60 : 200);
   };
 
   const pick = (p: Profile) => {
@@ -52,19 +64,29 @@ export function ProfileGate() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.06 }}
-      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-ink"
+      exit={{ opacity: 0, scale: 1.03 }}
+      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+      className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-ink pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
+      style={{
+        backgroundImage:
+          "radial-gradient(ellipse 68% 42% at 50% 0%, var(--zen-aura-1), transparent 72%)",
+      }}
     >
-      <header className="relative flex flex-wrap items-center justify-between gap-4 px-6 py-6 sm:px-12">
-        <div className="flex items-center gap-3">
-          <BrandMark className="size-9" />
-          <Wordmark className="text-2xl" />
+      <UniverseBackdrop
+        bannerUrl={activePreviewAtm?.bannerUrl}
+        motif={activePreviewAtm?.motif ?? "default"}
+        intensity="gate"
+      />
+
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-12">
+        <div className="flex items-center gap-2.5">
+          <BrandMark className="size-8" />
+          <Wordmark className="text-xl sm:text-2xl" />
         </div>
 
         {cloud.username ? (
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.06] px-4 py-2 text-xs font-semibold text-fg refract">
+            <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3.5 py-1.5 text-xs font-semibold text-fg backdrop-blur-md">
               {cloud.syncing ? (
                 <RefreshCw className="size-3.5 animate-spin text-accent" />
               ) : cloud.error ? (
@@ -75,13 +97,14 @@ export function ProfileGate() {
               <span>@{cloud.username}</span>
             </span>
             <button
+              type="button"
               onClick={() => {
                 cloudActions.logout();
                 setManage(false);
                 ui.toast("Sesión cerrada en este dispositivo");
               }}
               title="Cerrar sesión de cuenta"
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-muted refract transition hover:text-fg"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-muted transition hover:border-white/25 hover:text-fg"
             >
               <LogOut className="size-3.5" />
               <span className="hidden sm:inline">Salir</span>
@@ -89,129 +112,153 @@ export function ProfileGate() {
           </div>
         ) : (
           <button
+            type="button"
             onClick={() => ui.openAccountModal("login")}
-            className="inline-flex items-center gap-2 rounded-full bg-white/[0.07] px-4 py-2 text-xs font-bold text-fg refract transition hover:bg-white/[0.12]"
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-4 py-1.5 text-xs font-semibold text-fg backdrop-blur-md transition hover:bg-white/[0.12]"
           >
             <Cloud className="size-3.5 text-accent" />
-            <span>Iniciar sesión / Crear cuenta</span>
+            <span>Iniciar sesión</span>
           </button>
         )}
       </header>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center px-6 pb-16">
+      {/* Pure Minimalist Console Login — Circular Character Portraits (PS5 / Xbox / Disney+ / Netflix) */}
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 pb-14">
         <motion.h1
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          className="display mb-4 text-center text-[2.6rem] sm:text-[4rem]"
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          className="display mb-2.5 text-center text-[2rem] tracking-[-0.03em] sm:text-[3rem]"
         >
           {profiles.length === 0
-            ? "Crea tu primer perfil"
+            ? "Crea tu perfil"
             : manage
-              ? "Administrar perfiles"
+              ? "Editar perfiles"
               : "¿Quién está viendo?"}
         </motion.h1>
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { delay: 0.2 } }}
-          className="mb-12 max-w-lg text-center text-muted"
-        >
+        <p className="mb-11 max-w-md text-center text-[13.5px] text-muted sm:text-sm">
           {profiles.length === 0
             ? cloud.username
-              ? `Tu cuenta @${cloud.username} está lista. Crea tu primer perfil para empezar.`
-              : "Crea un perfil nuevo o inicia sesión con tu cuenta para traer tu progreso y temas."
+              ? `Bienvenido, @${cloud.username}. Elige tu personaje para comenzar.`
+              : "Elige un personaje o conecta tu cuenta para sincronizar progreso y temas."
             : manage
-              ? "Elige un perfil para editarlo."
-              : "Cada perfil tiene su propia lista, historial y recomendaciones."}
-        </motion.p>
+              ? "Toca un perfil para cambiar su personaje, nombre o PIN."
+              : activePreviewAtm?.universe
+                ? `${activePreviewAtm.universe.characterName} · ${activePreviewAtm.universe.name}`
+                : "Selecciona tu perfil para entrar"}
+        </p>
 
-        <motion.ul
-          initial="hidden"
-          animate="show"
-          variants={{
-            hidden: {},
-            show: { transition: { staggerChildren: 0.07, delayChildren: 0.15 } },
-          }}
-          className="flex max-w-5xl flex-wrap justify-center gap-6 sm:gap-9"
+        <ul
+          data-tv-row="profile-gate"
+          className="flex max-w-4xl flex-wrap items-start justify-center gap-7 sm:gap-10"
         >
-          {profiles.map((p) => (
-            <motion.li
-              key={p.id}
-              variants={{
-                hidden: { opacity: 0, y: 30, scale: 0.9 },
-                show: { opacity: 1, y: 0, scale: 1 },
-              }}
-              transition={{ duration: 0.55, ease: [0.32, 0.72, 0, 1] }}
-            >
-              <motion.button
-                onClick={() => pick(p)}
-                animate={
-                  entering === p.id
-                    ? { scale: 1.25, y: -10 }
-                    : entering
-                      ? { opacity: 0, scale: 0.9 }
-                      : { opacity: 1, scale: 1, y: 0 }
-                }
-                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                className="group/p flex w-28 flex-col items-center gap-3.5 sm:w-36"
-              >
-                <span className="relative block transition-transform duration-500 ease-[var(--ease-spring)] group-hover/p:scale-[1.05]">
-                  <span className="absolute -inset-[7px] rounded-[28%] opacity-0 ring-[3px] ring-fg transition-opacity duration-300 group-hover/p:opacity-100" />
-                  <Avatar index={p.avatar} className="size-28 sm:size-36" />
-                  {manage && <span className="absolute inset-0 rounded-[24%] bg-black/55" />}
-                  {manage && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="flex size-12 items-center justify-center rounded-full bg-white/15 backdrop-blur-md refract">
-                        <Pencil className="size-5" />
+          {profiles.map((p) => {
+            const atm = profileAtmospheres[p.id];
+            const isSelected = activePreviewId === p.id;
+            const ringColor = atm?.palette.accent ?? THEMES.ember.palette.accent;
+
+            return (
+              <li key={p.id} className="w-[108px] sm:w-[132px]">
+                <button
+                  type="button"
+                  onClick={() => pick(p)}
+                  onMouseEnter={() => setPreviewId(p.id)}
+                  onFocus={() => setPreviewId(p.id)}
+                  className={cx(
+                    "group/p flex w-full flex-col items-center text-center outline-none transition duration-300",
+                    entering === p.id && "scale-105",
+                    entering && entering !== p.id && "opacity-25",
+                  )}
+                >
+                  <div
+                    className={cx(
+                      "relative rounded-full p-[3px] transition-transform duration-300 ease-[var(--ease-spring)] group-hover/p:scale-108 group-focus-visible/p:scale-108",
+                    )}
+                    style={{
+                      boxShadow: isSelected
+                        ? `0 0 0 2.5px ${ringColor}, 0 18px 38px -12px ${ringColor}66`
+                        : "0 0 0 1.5px rgba(255,255,255,0.14)",
+                    }}
+                  >
+                    <Avatar
+                      index={p.avatar}
+                      imageUrl={p.avatarImage}
+                      universeId={p.universeId}
+                      alt={p.name}
+                      rounded="rounded-full"
+                      className="size-[96px] sm:size-[120px]"
+                    />
+
+                    {manage && (
+                      <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-[2px]">
+                        <Pencil className="size-6" />
                       </span>
+                    )}
+
+                    {p.pin && !manage && (
+                      <span
+                        title="Protegido con PIN"
+                        className="absolute right-0.5 bottom-0.5 flex size-7 items-center justify-center rounded-full border border-white/15 bg-ink text-fg shadow-lg"
+                      >
+                        <Lock className="size-3.5" />
+                      </span>
+                    )}
+                  </div>
+
+                  <span
+                    className={cx(
+                      "mt-3.5 block max-w-full truncate text-sm font-semibold tracking-[-0.01em] transition-colors sm:text-base",
+                      isSelected ? "text-fg" : "text-muted group-hover/p:text-fg",
+                    )}
+                  >
+                    {p.name}
+                  </span>
+
+                  {p.kids ? (
+                    <span className="mt-1 rounded-full bg-accent/20 px-2.5 py-0.5 text-[10px] font-bold text-accent">
+                      Infantil
                     </span>
-                  )}
-                  {p.kids && (
-                    <span className="eyebrow absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-fg px-2.5 py-1.5 text-[10px] text-ink">
-                      Niños
+                  ) : atm?.universe ? (
+                    <span className="mt-0.5 block max-w-full truncate text-[11px] font-medium text-dim">
+                      {atm.universe.characterName}
                     </span>
-                  )}
-                  {p.pin && !manage && (
-                    <span className="absolute -top-2 -right-2 flex size-8 items-center justify-center rounded-full bg-surface-hi refract">
-                      <Lock className="size-3.5" />
-                    </span>
-                  )}
-                </span>
-                <span className="max-w-full truncate text-base font-medium text-muted group-hover/p:text-fg sm:text-lg">
-                  {p.name}
-                </span>
-              </motion.button>
-            </motion.li>
-          ))}
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+
           {profiles.length < MAX_PROFILES && !entering && (
-            <motion.li variants={{ hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0 } }}>
+            <li className="w-[108px] sm:w-[132px]">
               <button
+                type="button"
                 onClick={() => ui.editProfile(null)}
-                className="group/p flex w-28 flex-col items-center gap-3.5 sm:w-36"
+                className="group/p flex w-full flex-col items-center text-center outline-none"
               >
-                <span className="flex size-28 items-center justify-center rounded-[24%] bg-white/[0.04] text-dim transition-transform duration-500 ease-[var(--ease-spring)] refract group-hover/p:scale-[1.05] group-hover/p:text-fg sm:size-36">
-                  <Plus className="size-12" strokeWidth={1.5} />
+                <span className="flex size-[102px] items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-muted transition duration-300 ease-[var(--ease-spring)] group-hover/p:scale-108 group-hover/p:border-white/35 group-hover/p:bg-white/[0.08] group-hover/p:text-fg sm:size-[126px]">
+                  <Plus className="size-8" strokeWidth={1.75} />
                 </span>
-                <span className="text-base font-semibold text-muted group-hover/p:text-fg sm:text-lg">
-                  Agregar perfil
+                <span className="mt-3.5 block text-sm font-semibold text-muted transition group-hover/p:text-fg sm:text-base">
+                  Agregar
                 </span>
               </button>
-            </motion.li>
+            </li>
           )}
-        </motion.ul>
+        </ul>
 
         {profiles.length > 0 && (
-          <motion.button
-            initial={{ opacity: 0 }}
-            animate={{ opacity: entering ? 0 : 1, transition: { delay: entering ? 0 : 0.5 } }}
+          <button
+            type="button"
             onClick={() => setManage((m) => !m)}
             className={cx(
-              "eyebrow mt-14 rounded-full px-7 py-3.5 transition-transform duration-500 ease-[var(--ease-spring)] hover:scale-[1.04]",
-              manage ? "bg-fg text-ink" : "bg-white/[0.06] text-muted refract hover:text-fg",
+              "mt-12 min-h-10 rounded-full border px-6 py-2 text-xs font-semibold tracking-wide transition",
+              manage
+                ? "border-fg bg-fg text-ink"
+                : "border-white/14 bg-white/[0.04] text-muted hover:border-white/30 hover:text-fg",
             )}
           >
-            {manage ? "Listo" : "Administrar perfiles"}
-          </motion.button>
+            {manage ? "Listo" : "Editar perfiles"}
+          </button>
         )}
       </div>
     </motion.div>
@@ -219,16 +266,18 @@ export function ProfileGate() {
 }
 
 function AuthWelcome() {
+  const tvMode = useTvMode();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
   const [posters, setPosters] = useState<string[]>([]);
 
   useEffect(() => {
+    if (tvMode) return;
     let alive = true;
     getCatalog({ type: "movie", catalog: "top" })
       .then((items) => {
         if (!alive) return;
-        setPosters(items.map((x) => x.poster).filter(Boolean).slice(0, 24));
+        setPosters(items.map((x) => x.poster).filter(Boolean).slice(0, 18));
       })
       .catch(() => {
         /* fallback to ambient gradient if offline */
@@ -236,48 +285,28 @@ function AuthWelcome() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [tvMode]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.04 }}
-      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-[#060609]"
-    >
-      {/* Cinematic Netflix/Max-style tilted poster mosaic backdrop */}
+    <div className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-ink pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
       <div className="pointer-events-none fixed inset-0 overflow-hidden select-none">
-        {posters.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, scale: 1.18 }}
-            animate={{ opacity: 0.42, scale: 1.12 }}
-            transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
-            className="grid h-full w-full -rotate-6 grid-cols-3 gap-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8"
-          >
+        {!tvMode && posters.length > 0 && (
+          <div className="grid h-full w-full -rotate-6 scale-110 grid-cols-3 gap-3 opacity-25 sm:grid-cols-5 md:grid-cols-6">
             {posters.map((src, i) => (
-              <div
-                key={i}
-                className="aspect-[2/3] overflow-hidden rounded-xl bg-white/[0.04]"
-              >
-                <img
-                  src={src}
-                  alt=""
-                  loading="eager"
-                  className="h-full w-full object-cover opacity-85"
-                />
+              <div key={i} className="aspect-[2/3] overflow-hidden rounded-xl bg-surface">
+                <img src={src} alt="" loading="lazy" className="size-full object-cover opacity-80" />
               </div>
             ))}
-          </motion.div>
+          </div>
         )}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(6,6,9,0.52)_0%,rgba(6,6,9,0.9)_70%,#060609_100%)]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/85 via-black/45 to-[#060609]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(9,8,7,0.55)_0%,rgba(9,8,7,0.94)_72%,var(--color-ink)_100%)]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-ink/85 via-ink/45 to-ink" />
       </div>
 
-      <header className="relative flex items-center justify-between px-6 py-6 sm:px-12">
-        <div className="flex items-center gap-3">
-          <BrandMark className="size-9" />
-          <Wordmark className="text-2xl" />
+      <header className="relative flex items-center justify-between px-5 py-5 sm:px-12">
+        <div className="flex items-center gap-2.5">
+          <BrandMark className="size-8" />
+          <Wordmark className="text-xl sm:text-2xl" />
         </div>
         <button
           type="button"
@@ -286,20 +315,15 @@ function AuthWelcome() {
             cloudActions.enterGuest();
             ui.toast("Modo invitado");
           }}
-          className="rounded-full border border-white/15 bg-black/50 px-5 py-2 text-xs font-bold text-fg backdrop-blur-md transition hover:border-white/30 hover:bg-white/10"
+          className="min-h-10 rounded-full border border-white/14 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-fg backdrop-blur-md transition hover:bg-white/[0.12]"
         >
-          Mirar como invitado
+          Entrar sin cuenta
         </button>
       </header>
 
-      <div className="relative flex flex-1 items-center justify-center px-4 pb-16">
-        <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[430px] rounded-3xl border border-white/[0.1] bg-black/75 p-7 shadow-[0_40px_120px_rgba(0,0,0,0.95)] backdrop-blur-2xl sm:p-10"
-        >
-          <h1 className="mb-7 display text-3xl tracking-tight sm:text-4xl">
+      <div className="relative flex flex-1 items-center justify-center px-4 pb-12">
+        <div className="w-full max-w-[410px] rounded-3xl border border-white/10 bg-raised/95 p-6 shadow-2xl backdrop-blur-xl sm:p-9">
+          <h1 className="mb-6 display text-center text-2xl tracking-tight sm:text-3xl">
             {mode === "login" ? "Iniciar sesión" : "Crear cuenta"}
           </h1>
 
@@ -311,7 +335,7 @@ function AuthWelcome() {
             submitLabel={mode === "login" ? "Entrar" : "Crear cuenta"}
           />
 
-          <div className="mt-6 border-t border-white/10 pt-5">
+          <div className="mt-6 border-t border-line pt-5">
             <button
               type="button"
               disabled={loading}
@@ -319,13 +343,13 @@ function AuthWelcome() {
                 cloudActions.enterGuest();
                 ui.toast("Modo invitado");
               }}
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-3 text-center text-sm font-semibold text-muted transition hover:border-white/20 hover:bg-white/[0.08] hover:text-fg"
+              className="min-h-11 w-full rounded-full border border-white/12 bg-white/[0.04] py-2.5 text-center text-xs font-semibold text-muted transition hover:bg-white/[0.08] hover:text-fg"
             >
-              Mirar como invitado
+              Continuar como invitado
             </button>
           </div>
-        </motion.div>
+        </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

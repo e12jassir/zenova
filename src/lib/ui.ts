@@ -14,6 +14,7 @@ interface UiState {
   profileEditor: { profileId: string | null } | null;
   pinRequest: { profileId: string } | null;
   accountModal: { mode: "login" | "register" } | null;
+  guideOpen: boolean;
 }
 
 export const uiStore = createStore<UiState>({
@@ -23,6 +24,7 @@ export const uiStore = createStore<UiState>({
   profileEditor: null,
   pinRequest: null,
   accountModal: null,
+  guideOpen: false,
 });
 
 let pinSuccess: (() => void) | null = null;
@@ -65,6 +67,15 @@ export const ui = {
   },
   closeAccountModal() {
     uiStore.set((s) => ({ ...s, accountModal: null }));
+  },
+  openGuide() {
+    uiStore.set((s) => ({ ...s, guideOpen: true }));
+  },
+  closeGuide() {
+    uiStore.set((s) => ({ ...s, guideOpen: false }));
+  },
+  toggleGuide() {
+    uiStore.set((s) => ({ ...s, guideOpen: !s.guideOpen }));
   },
   toast(message: string, tone: Toast["tone"] = "default") {
     const id = ++toastId;

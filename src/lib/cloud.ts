@@ -2,8 +2,8 @@ import { apiUrl } from "./api";
 import { createStore, useStore } from "./createStore";
 import { actions, getCloudSnapshot, onDataChange, type CloudState } from "./store";
 
-const ACCOUNT_KEY = "pelisstream:account";
-const GUEST_KEY = "pelisstream:guest";
+const ACCOUNT_KEY = "zenova:account";
+const GUEST_KEY = "zenova:guest";
 
 interface StoredAccount {
   token: string;
