@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import static org.junit.Assert.*;
 

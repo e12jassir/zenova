@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import static org.junit.Assert.*;
 
@@ -21,6 +21,6 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.pelisstream.app", appContext.getPackageName());
+        assertEquals("com.zenova.app", appContext.getPackageName());
     }
 }

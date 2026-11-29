@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import android.content.Context;
 import android.util.Log;
@@ -30,7 +30,7 @@ public final class TorrServerManager {
         + "    \"ReaderReadAHead\": 95,\n"
         + "    \"PreloadCache\": 2,\n"
         + "    \"UseDisk\": false,\n"
-        + "    \"ConnectionsLimit\": 60,\n"
+        + "    \"ConnectionsLimit\": 120,\n"
         + "    \"EnableIPv6\": false,\n"
         + "    \"RetrackersMode\": 1,\n"
         + "    \"DisableUTP\": false,\n"

@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import android.app.UiModeManager;
 import android.content.Context;
@@ -8,6 +8,8 @@ import android.view.KeyEvent;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -21,6 +23,17 @@ public class MainActivity extends BridgeActivity {
         UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
         this.isTelevision = uiModeManager != null
             && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+
+        getWindow().setStatusBarColor(0xFF090807);
+        getWindow().setNavigationBarColor(0xFF090807);
+        WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(
+            getWindow(),
+            getWindow().getDecorView()
+        );
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(false);
+            insetsController.setAppearanceLightNavigationBars(false);
+        }
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
@@ -81,6 +94,14 @@ public class MainActivity extends BridgeActivity {
                             + ");";
                     this.bridge.getWebView().evaluateJavascript(js, null);
                 }
+                return true;
+            }
+
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_DOWN) {
+                this.bridge.getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('zenova:toggle-guide'));",
+                    null
+                );
                 return true;
             }
 

@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import android.app.Activity;
 import android.app.UiModeManager;
@@ -39,6 +39,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         String kind = call.getString("kind", "mp4");
         String preferredAudio = call.getString("preferredAudio", "latino");
         String preferredSubtitle = call.getString("preferredSubtitle", "es");
+        String accentColor = call.getString("accentColor", "#f0a640");
         JSObject headers = call.getObject("headers");
         JSArray subtitles = call.getArray("subtitles");
         Double initialTimeSec = call.getDouble("initialTimeSec", 0.0);
@@ -50,6 +51,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         intent.putExtra("kind", kind);
         intent.putExtra("preferredAudio", preferredAudio != null ? preferredAudio : "latino");
         intent.putExtra("preferredSubtitle", preferredSubtitle != null ? preferredSubtitle : "es");
+        intent.putExtra("accentColor", accentColor != null ? accentColor : "#f0a640");
         intent.putExtra("headersJson", headers != null ? headers.toString() : null);
         intent.putExtra("subtitlesJson", subtitles != null ? subtitles.toString() : null);
         intent.putExtra("initialTimeSec", initialTimeSec != null ? initialTimeSec : 0.0);

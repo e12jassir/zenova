@@ -1,4 +1,4 @@
-package com.pelisstream.app;
+package com.zenova.app;
 
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -92,6 +92,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private String playbackKind;
     private String preferredAudio = "latino";
     private String preferredSubtitle = "es";
+    private int accentColor = 0xFFF0A640;
     private List<MediaItem.SubtitleConfiguration> subtitleConfigs;
     private boolean retriedAsHls = false;
     private double initialTimeSec = 0.0;
@@ -120,6 +121,14 @@ public class ExoPlayerActivity extends AppCompatActivity {
         playbackKind = intent.getStringExtra("kind");
         preferredAudio = normalizePreference(intent.getStringExtra("preferredAudio"), "latino");
         preferredSubtitle = normalizePreference(intent.getStringExtra("preferredSubtitle"), "es");
+        String rawAccent = intent.getStringExtra("accentColor");
+        if (!TextUtils.isEmpty(rawAccent)) {
+            try {
+                accentColor = Color.parseColor(rawAccent);
+            } catch (IllegalArgumentException ignored) {
+                accentColor = 0xFFF0A640;
+            }
+        }
         String headersJson = intent.getStringExtra("headersJson");
         String subtitlesJson = intent.getStringExtra("subtitlesJson");
         initialTimeSec = intent.getDoubleExtra("initialTimeSec", 0.0);
@@ -360,8 +369,8 @@ public class ExoPlayerActivity extends AppCompatActivity {
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTypeface(Typeface.DEFAULT_BOLD);
         btn.setGravity(Gravity.CENTER);
-        btn.setMinHeight(dp(36));
-        btn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        btn.setMinHeight(dp(44));
+        btn.setPadding(dp(14), dp(8), dp(14), dp(8));
         btn.setBackground(createTopButtonBackground());
         btn.setFocusable(true);
         btn.setFocusableInTouchMode(true);
@@ -371,19 +380,20 @@ public class ExoPlayerActivity extends AppCompatActivity {
     }
 
     private StateListDrawable createTopButtonBackground() {
+        int focusFill = (accentColor & 0x00FFFFFF) | 0x33000000;
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(0x55FFFFFF);
-        focused.setCornerRadius(dp(18));
-        focused.setStroke(dp(2), Color.WHITE);
+        focused.setColor(focusFill);
+        focused.setCornerRadius(dp(22));
+        focused.setStroke(dp(2), accentColor);
 
         GradientDrawable pressed = new GradientDrawable();
         pressed.setColor(0x66FFFFFF);
-        pressed.setCornerRadius(dp(18));
+        pressed.setCornerRadius(dp(22));
         pressed.setStroke(dp(1), Color.WHITE);
 
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0x66000000);
-        normal.setCornerRadius(dp(18));
+        normal.setColor(0x88090807);
+        normal.setCornerRadius(dp(22));
         normal.setStroke(dp(1), 0x4DFFFFFF);
 
         StateListDrawable states = new StateListDrawable();
