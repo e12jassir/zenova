@@ -6,9 +6,11 @@ import {
   ChevronDown,
   CircleCheck,
   Film,
+  Layers,
   Play,
   Plus,
   Share2,
+  Trash2,
   Trophy,
   Volume2,
   VolumeX,
@@ -20,8 +22,10 @@ import { cx, durationLabel, longDate, yearLabel } from "../lib/format";
 import { useBodyLock, useCatalog, useMeta } from "../lib/hooks";
 import { hover } from "../lib/hover";
 import { maturity, MATURITY_HINT } from "../lib/maturity";
-import { PLATFORMS } from "../lib/platforms";
+import { isNativeApp } from "../lib/api";
+import { prefetchHybridStreams } from "../lib/native-stream";
 import { navigate } from "../lib/router";
+import { resolveSeriesResumePointer } from "../lib/series";
 import { actions, useProfileData } from "../lib/store";
 import { matchScore, useAffinities } from "../lib/taste";
 import { useTvMode } from "../lib/tv-mode";
@@ -37,7 +41,14 @@ export function DetailsModal() {
   const item = useUi((s) => s.details);
   const playerOpen = useUi((s) => Boolean(s.player));
   const tvMode = useTvMode();
+  const scrollRef = useRef<HTMLDivElement>(null);
   useBodyLock(Boolean(item));
+
+  useEffect(() => {
+    if (item && scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [item?.id]);
 
   useEffect(() => {
     if (!item) return;
@@ -53,6 +64,7 @@ export function DetailsModal() {
     <AnimatePresence>
       {item && (
         <motion.div
+          ref={scrollRef}
           key="details"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -112,10 +124,32 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
     return () => window.clearTimeout(t);
   }, [tvMode, autoplayPreviews, trailer, paused]);
 
+  const resume = useMemo(
+    () =>
+      isSeries
+        ? resolveSeriesResumePointer(episodes, progress, data.watchedEpisodes, item.id)
+        : null,
+    [isSeries, episodes, progress, data.watchedEpisodes, item.id],
+  );
+
+  // Silent stream-link prefetch 350ms after opening details so Play starts immediately on native Android
+  useEffect(() => {
+    if (!isNativeApp() || upcoming || paused) return;
+    if (isSeries && !resume) return;
+    const pointer = isSeries && resume ? resume.pointer : undefined;
+    const t = window.setTimeout(() => {
+      prefetchHybridStreams(item, pointer);
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [item, isSeries, resume?.pointer.season, resume?.pointer.episode, upcoming, paused]);
+
   const resumeLabel = (() => {
+    if (isSeries && resume) {
+      if (resume.isResuming) return `Continuar T${resume.pointer.season}:E${resume.pointer.episode}`;
+      if (resume.isNextUp) return `Siguiente T${resume.pointer.season}:E${resume.pointer.episode}`;
+      return "Reproducir";
+    }
     if (!progress || progress.completed) return "Reproducir";
-    if (isSeries && progress.season && progress.episode)
-      return `Continuar T${progress.season}:E${progress.episode}`;
     return progress.position > 20 ? "Continuar" : "Reproducir";
   })();
 
@@ -140,15 +174,15 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
 
   return (
     <motion.article
-      initial={{ opacity: 0, y: 60, scale: 0.94 }}
+      initial={{ opacity: 0, y: 20, scale: 0.965 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 40, scale: 0.96, transition: { duration: 0.25 } }}
-      transition={{ duration: 0.65, ease: [0.32, 0.72, 0, 1] }}
-      className="relative w-full max-w-[1012px] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9)]"
+      exit={{ opacity: 0, y: 14, scale: 0.975, transition: { duration: 0.16 } }}
+      transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+      className="relative w-full max-w-[1040px] shadow-[0_50px_120px_-30px_rgb(0_0_0/0.95)]"
     >
       <Bezel
-        radius={30}
-        pad={6}
+        radius={24}
+        pad={0}
         className="max-sm:rounded-none max-sm:border-0 max-sm:p-0"
         coreClassName="max-sm:rounded-none"
       >
@@ -156,12 +190,13 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-ink sm:aspect-[16/8.4]">
           <div
             className={cx(
-              "absolute inset-0 transition-opacity duration-1000",
+              "absolute inset-0 transition-opacity duration-500",
               playing && "opacity-0",
             )}
           >
             <SmartImage
               src={item.background}
+              fallbackSrc={item.poster || item.posterFallback}
               slot="hero"
               alt=""
               loading="eager"
@@ -171,7 +206,7 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
           {videoOn && trailer && (
             <div
               className={cx(
-                "absolute inset-0 transition-opacity duration-1000",
+                "absolute inset-0 transition-opacity duration-500",
                 playing ? "opacity-100" : "opacity-0",
               )}
             >
@@ -187,33 +222,30 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
               />
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-raised via-raised/30 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-r from-raised/70 via-transparent to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-raised via-raised/55 via-30% to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-raised/78 via-raised/20 to-transparent" />
 
           <button
+            type="button"
             onClick={() => ui.closeDetails()}
             aria-label="Cerrar"
-            className="absolute top-4 right-4 z-10 flex size-10 items-center justify-center rounded-full bg-black/55 text-fg backdrop-blur-xl transition-transform duration-500 ease-[var(--ease-spring)] refract hover:scale-110"
+            className="absolute top-[max(1rem,var(--safe-top))] right-4 z-10 flex size-10 items-center justify-center material rounded-full text-fg transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white/[0.16] active:scale-95"
           >
-            <X className="size-5" />
+            <X className="size-[18px]" strokeWidth={2} />
           </button>
 
-          <div className="absolute inset-x-5 bottom-5 sm:inset-x-10 sm:bottom-9">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0, scale: playing ? 0.85 : 1 }}
-              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
-              style={{ transformOrigin: "left bottom" }}
-              className="mb-5 h-20 w-[min(380px,70vw)] sm:h-28"
+          <div className="absolute inset-x-5 bottom-5 sm:inset-x-10 sm:bottom-8">
+            <div
+              style={{
+                transformOrigin: "left bottom",
+                transform: playing ? "scale(0.86)" : "scale(1)",
+              }}
+              className="mb-4 h-18 w-[min(360px,70vw)] transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] sm:mb-5 sm:h-24"
             >
-              <TitleLogo item={item} className="size-full" textClassName="text-4xl sm:text-5xl" />
-            </motion.div>
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
-              className="flex flex-wrap items-center gap-2.5"
-            >
+              <TitleLogo item={item} className="size-full" textClassName="text-3xl sm:text-5xl" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
               {upcoming ? (
                 <PrimaryButton
                   onClick={() =>
@@ -233,9 +265,7 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                   onClick={() =>
                     ui.play(
                       item,
-                      progress?.season && progress.episode
-                        ? { season: progress.season, episode: progress.episode }
-                        : undefined,
+                      isSeries && resume ? resume.pointer : undefined,
                       "stream",
                     )
                   }
@@ -244,14 +274,27 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                   {resumeLabel}
                 </PrimaryButton>
               )}
+              {!upcoming && (
+                <GlassButton
+                  onClick={() =>
+                    ui.play(
+                      item,
+                      isSeries && resume ? resume.pointer : undefined,
+                      "stream",
+                      { initialPanel: "servers" },
+                    )
+                  }
+                >
+                  <Layers className="size-5" />
+                  Fuentes
+                </GlassButton>
+              )}
               {trailer && (
                 <GlassButton
                   onClick={() =>
                     ui.play(
                       item,
-                      progress?.season && progress.episode
-                        ? { season: progress.season, episode: progress.episode }
-                        : undefined,
+                      isSeries && resume ? resume.pointer : undefined,
                       "trailer",
                     )
                   }
@@ -276,6 +319,19 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
               <IconButton size="lg" label="Compartir" onClick={share}>
                 <Share2 className="size-[18px]" />
               </IconButton>
+              {Boolean(progress && !progress.completed) && (
+                <IconButton
+                  size="lg"
+                  label="Quitar de Continuar viendo"
+                  onClick={() => {
+                    actions.removeProgress(item.id);
+                    ui.toast(`“${item.title}” se quitó de Continuar viendo`);
+                    ui.closeDetails();
+                  }}
+                >
+                  <Trash2 className="size-[18px]" />
+                </IconButton>
+              )}
               {playing && (
                 <IconButton
                   size="lg"
@@ -286,8 +342,8 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                   {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
                 </IconButton>
               )}
-            </motion.div>
-            {progress && !progress.completed && progress.duration > 0 && (
+            </div>
+            {progress && !progress.completed && progress.position > 0 && progress.duration > 0 && (
               <div className="mt-4 flex max-w-sm items-center gap-3 text-xs text-muted">
                 <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/20">
                   <div
@@ -305,14 +361,11 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         {/* Summary */}
         <div className="grid gap-8 px-5 pt-2 pb-8 sm:px-10 md:grid-cols-[1.7fr_1fr]">
           <div>
-            <p className="eyebrow mb-3 text-muted">
+            <p className="eyebrow mb-3 text-fg/45">
               {upcoming && item.released ? (
-                <span className="text-accent">Estreno · {longDate(item.released)}</span>
+                <span className="text-fg/70">Estreno · {longDate(item.released)}</span>
               ) : (
-                <>
-                  {item.source ? `${PLATFORMS[item.source].name} · ` : ""}
-                  {isSeries ? "Serie" : "Película"}
-                </>
+                isSeries ? "Serie" : "Película"
               )}
             </p>
             <p className="numeric mb-4 flex flex-wrap items-center gap-x-2 text-[15px] font-medium text-fg/85">
@@ -332,8 +385,8 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                 ))}
             </p>
             {item.awards && (
-              <div className="mb-4 flex items-start gap-2 text-sm font-semibold text-fg/90">
-                <Trophy className="mt-0.5 size-4 shrink-0 text-accent" />
+              <div className="mb-4 flex items-start gap-2 text-sm font-medium text-fg/85">
+                <Trophy className="mt-0.5 size-4 shrink-0 text-fg/60" />
                 {item.awards}
               </div>
             )}
@@ -341,12 +394,12 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
               {item.synopsis || (loading ? "Cargando sinopsis…" : "Sin sinopsis disponible.")}
             </p>
           </div>
-          <div className="space-y-3 text-sm">
+          <div className="h-fit space-y-3.5 border-l border-white/[0.08] pl-6 text-[13.5px] leading-relaxed max-md:border-l-0 max-md:pl-0">
             {item.cast.length > 0 && (
-              <Meta label="Reparto" value={item.cast.slice(0, 4).join(", ")} />
+              <PersonLinks label="Reparto" people={item.cast.slice(0, 4)} />
             )}
             {item.director.length > 0 && (
-              <Meta label="Dirección" value={item.director.join(", ")} />
+              <PersonLinks label="Dirección" people={item.director} />
             )}
             {item.genres.length > 0 && (
               <div>
@@ -355,7 +408,8 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                   <span key={g}>
                     {i > 0 && ", "}
                     <button
-                      className="text-fg/90 underline-offset-4 hover:text-accent hover:underline"
+                      type="button"
+                      className="text-fg/90 underline-offset-4 hover:text-fg hover:underline"
                       onClick={() => {
                         ui.closeDetails();
                         navigate({ name: "genre", genre: g });
@@ -371,22 +425,24 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         </div>
 
         {/* Tabs */}
-        <div className="sticky top-0 z-10 border-b border-line bg-raised/95 px-5 backdrop-blur-xl sm:px-10">
+        <div className="material-thick sticky top-0 z-10 border-b border-white/[0.06] px-5 shadow-none sm:px-10">
           <div className="flex gap-6">
             {tabs.map((t) => (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setTab(t.id)}
                 className={cx(
-                  "relative py-4 text-[15px] font-bold transition-colors",
-                  tab === t.id ? "text-fg" : "text-dim hover:text-muted",
+                  "relative py-4 text-[14.5px] font-medium tracking-[-0.01em] transition-colors duration-200",
+                  tab === t.id ? "text-fg" : "text-fg/50 hover:text-fg/80",
                 )}
               >
                 {t.label}
                 {tab === t.id && (
                   <motion.span
                     layoutId="details-tab"
-                    className="absolute inset-x-0 -bottom-px h-[3px] rounded-full bg-accent"
+                    transition={{ type: "spring", stiffness: 520, damping: 42 }}
+                    className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-fg"
                   />
                 )}
               </button>
@@ -395,30 +451,36 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         </div>
 
         <div className="min-h-[300px] px-5 py-7 sm:px-10">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={tab}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {tab === "episodes" && <Episodes item={item} episodes={episodes} loading={loading} />}
-              {tab === "similar" && <Similar item={item} />}
-              {tab === "about" && <About item={item} />}
-            </motion.div>
-          </AnimatePresence>
+          <div key={tab} className="page-enter">
+            {tab === "episodes" && <Episodes item={item} episodes={episodes} loading={loading} />}
+            {tab === "similar" && <Similar item={item} />}
+            {tab === "about" && <About item={item} />}
+          </div>
         </div>
       </Bezel>
     </motion.article>
   );
 }
 
-function Meta({ label, value }: { label: string; value: string }) {
+function PersonLinks({ label, people }: { label: string; people: string[] }) {
   return (
     <div>
       <span className="text-dim">{label}: </span>
-      <span className="text-fg/90">{value}</span>
+      {people.map((person, i) => (
+        <span key={person}>
+          {i > 0 && ", "}
+          <button
+            type="button"
+            className="text-left text-fg/90 underline-offset-4 hover:text-fg hover:underline"
+            onClick={() => {
+              ui.closeDetails();
+              navigate({ name: "search", q: person });
+            }}
+          >
+            {person}
+          </button>
+        </span>
+      ))}
     </div>
   );
 }
@@ -442,7 +504,9 @@ function Episodes({
   const [open, setOpen] = useState(false);
   const current =
     season ??
-    (progress?.season && seasons.includes(progress.season) ? progress.season : seasons[0]);
+    (progress?.season !== undefined && seasons.includes(progress.season)
+      ? progress.season
+      : seasons[0]);
   const list = episodes.filter((e) => e.season === current);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -451,8 +515,19 @@ function Episodes({
     const onDown = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, { capture: true });
+    };
   }, [open]);
 
   if (loading) {
@@ -469,13 +544,13 @@ function Episodes({
   return (
     <div>
       <div className="mb-5 flex items-center justify-between gap-4">
-        <h3 className="text-xl font-bold">Episodios</h3>
+        <h3 className="text-xl font-semibold tracking-[-0.02em]">Episodios</h3>
         <div className="relative" ref={menuRef}>
           <button
             onClick={() => setOpen((o) => !o)}
-            className="flex items-center gap-3 rounded-lg bg-white/[0.06] refract px-4 py-2.5 text-sm font-bold transition hover:border-white/40"
+            className="flex items-center gap-3 material rounded-full px-4 py-2.5 text-sm font-medium transition hover:bg-white/[0.14]"
           >
-            Temporada {current}
+            {current === 0 ? "Especiales" : `Temporada ${current}`}
             <span className="text-xs font-semibold text-dim">({list.length} ep.)</span>
             <ChevronDown className={cx("size-4 transition-transform", open && "rotate-180")} />
           </button>
@@ -501,7 +576,7 @@ function Episodes({
                     )}
                   >
                     {s === 0 ? "Especiales" : `Temporada ${s}`}
-                    {s === current && <Check className="size-4 text-accent" />}
+                    {s === current && <Check className="size-4 text-fg" />}
                   </button>
                 ))}
               </motion.div>
@@ -546,7 +621,7 @@ function Episodes({
                 )}
                 {!future && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition group-hover/ep:opacity-100">
-                    <span className="flex size-10 items-center justify-center rounded-full border border-white/60 bg-black/50">
+                    <span className="flex size-10 items-center justify-center material rounded-full">
                       <Play className="ml-0.5 size-4 fill-fg" />
                     </span>
                   </span>
@@ -566,7 +641,7 @@ function Episodes({
               </button>
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex items-start justify-between gap-3">
-                  <h4 className="text-[15px] font-bold">
+                  <h4 className="text-[15px] font-semibold tracking-[-0.01em]">
                     <span className="mr-1.5 text-dim sm:hidden">{ep.episode}.</span>
                     {ep.title}
                   </h4>
@@ -587,10 +662,10 @@ function Episodes({
                 aria-label={watched ? "Marcar como no visto" : "Marcar como visto"}
                 title={watched ? "Marcar como no visto" : "Marcar como visto"}
                 className={cx(
-                  "hidden shrink-0 transition sm:block",
+                  "flex shrink-0 items-center justify-center p-1 transition",
                   watched
-                    ? "text-accent"
-                    : "text-dim opacity-0 group-hover/ep:opacity-100 hover:text-fg",
+                    ? "text-fg/70"
+                    : "text-dim opacity-80 sm:opacity-0 sm:group-hover/ep:opacity-100 hover:text-fg",
                 )}
               >
                 <CircleCheck className="size-6" />
@@ -612,7 +687,7 @@ function Similar({ item }: { item: MediaItem }) {
 
   return (
     <div>
-      <h3 className="mb-5 text-xl font-bold">Más títulos similares</h3>
+      <h3 className="mb-5 text-xl font-semibold tracking-[-0.02em]">Más títulos similares</h3>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         {loading && !list.length
           ? Array.from({ length: 6 }, (_, i) => (
@@ -641,13 +716,13 @@ function Similar({ item }: { item: MediaItem }) {
                     <div className="absolute bottom-2 left-3 h-[40%] w-[60%]">
                       <TitleLogo item={s} className="size-full" textClassName="text-lg" />
                     </div>
-                    <span className="absolute top-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-bold">
+                    <span className="absolute top-2 right-2 material rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium">
                       {s.year}
                     </span>
                   </button>
                   <div className="p-3.5">
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-match">{matchScore(s, aff)}%</span>
+                      <span className="text-[13px] font-semibold text-match">{matchScore(s, aff)}%</span>
                       <IconButton
                         size="sm"
                         label={inList ? "Quitar de Mi lista" : "Agregar a Mi lista"}
@@ -688,7 +763,7 @@ function About({ item }: { item: MediaItem }) {
   return (
     <div>
       <h3 className="mb-5 text-xl">
-        Acerca de <span className="font-bold">{item.title}</span>
+        Acerca de <span className="font-semibold">{item.title}</span>
       </h3>
       <dl className="grid gap-x-10 gap-y-4 text-sm sm:grid-cols-2">
         {rows

@@ -2,9 +2,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PlayableStreamCandidate } from "../core/addons/types";
+import { defaultProviderManager } from "../core/providers/provider.manager";
+import { isNativeApp } from "../lib/api";
 import { useBodyLock, useMeta } from "../lib/hooks";
 import { useHybridStreams } from "../lib/native-stream";
 import { navigate } from "../lib/router";
+import { findNextEpisode, getRegularEpisodes, resolveSeriesResumePointer } from "../lib/series";
 import { actions, getProfileData, useProfileData } from "../lib/store";
 import type { Episode, EpisodePointer, MediaItem, PlayerMode } from "../lib/types";
 import { ui, useUi } from "../lib/ui";
@@ -12,6 +15,10 @@ import type { Panel } from "./player/PlayerControls";
 import { PlayerDrawers } from "./player/PlayerDrawers";
 import { StreamEngine } from "./player/StreamEngine";
 import { TrailerEngine } from "./player/TrailerEngine";
+import { WebEmbedEngine } from "./player/WebEmbedEngine";
+
+const WEB_PROVIDER_KEY = "zenova:web-provider";
+const WEB_COMPAT_KEY = "zenova:web-compat";
 
 class PlayerErrorBoundary extends Component<{ onClose: () => void; children: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -22,14 +29,14 @@ class PlayerErrorBoundary extends Component<{ onClose: () => void; children: Rea
     if (!this.state.hasError) return this.props.children;
     return (
       <div className="fixed inset-0 z-[90] flex flex-col items-center justify-center gap-4 bg-black p-6 text-center">
-        <AlertTriangle className="size-10 text-accent" />
-        <h2 className="text-lg font-bold text-fg">Hubo un problema cargando el reproductor</h2>
+        <AlertTriangle className="size-10 text-fg/70" />
+        <h2 className="text-lg font-semibold text-fg">Hubo un problema cargando el reproductor</h2>
         <p className="max-w-md text-sm text-muted">Puedes reintentar o cerrar para elegir otro título o fuente.</p>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => this.setState({ hasError: false })} className="rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105">
+          <button type="button" onClick={() => this.setState({ hasError: false })} className="rounded-full bg-fg px-5 py-2.5 text-[13px] font-medium text-ink transition hover:scale-105">
             Reintentar
           </button>
-          <button type="button" onClick={this.props.onClose} className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20">
+          <button type="button" onClick={this.props.onClose} className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20">
             Cerrar
           </button>
         </div>
@@ -45,7 +52,13 @@ export function Player() {
     <AnimatePresence>
       {player && (
         <PlayerErrorBoundary key={player.item.id} onClose={ui.closePlayer}>
-          <PlayerView item={player.item} initialEpisode={player.episode} initialMode={player.mode} />
+          <PlayerView
+            key={`${player.item.id}:${player.episode?.season ?? "auto"}:${player.episode?.episode ?? "auto"}:${player.mode}:${player.initialPanel ?? ""}`}
+            item={player.item}
+            initialEpisode={player.episode}
+            initialMode={player.mode}
+            initialPanel={player.initialPanel}
+          />
         </PlayerErrorBoundary>
       )}
     </AnimatePresence>
@@ -56,32 +69,121 @@ function PlayerView({
   item,
   initialEpisode,
   initialMode,
+  initialPanel,
 }: {
   item: MediaItem;
   initialEpisode?: EpisodePointer;
   initialMode: PlayerMode;
+  initialPanel?: "servers" | "episodes";
 }) {
   const { settings, watchedEpisodes } = useProfileData();
   const { details } = useMeta(item.type === "series" ? item : null);
-  const episodes = useMemo(() => (details?.episodes ?? []).filter((e) => e.season > 0), [details]);
+  const episodes = useMemo(
+    () =>
+      [...(details?.episodes ?? [])].sort(
+        (a, b) => a.season - b.season || a.episode - b.episode,
+      ),
+    [details],
+  );
+  const regularEpisodes = useMemo(() => getRegularEpisodes(episodes), [episodes]);
   const [mode, setMode] = useState<PlayerMode>(initialMode);
+  const manualEpisodeSwitchRef = useRef(false);
   const [episode, setEpisode] = useState<EpisodePointer | undefined>(() => {
     if (initialEpisode) return initialEpisode;
     if (item.type !== "series") return undefined;
-    const prev = getProfileData().progress[item.id];
-    return prev?.season && prev.episode ? { season: prev.season, episode: prev.episode } : { season: 1, episode: 1 };
+    const data = getProfileData();
+    return resolveSeriesResumePointer(
+      episodes,
+      data.progress[item.id],
+      data.watchedEpisodes,
+      item.id,
+    ).pointer;
   });
 
-  const currentEp = episodes.find((e) => e.season === episode?.season && e.episode === episode?.episode);
-  const nextEp = useMemo(() => {
-    if (!episode) return undefined;
-    const i = episodes.findIndex((e) => e.season === episode.season && e.episode === episode.episode);
-    return i >= 0 ? episodes[i + 1] : undefined;
-  }, [episodes, episode]);
+  useEffect(() => {
+    if (initialEpisode || item.type !== "series" || manualEpisodeSwitchRef.current) return;
+    if (episodes.length === 0) return;
+    const data = getProfileData();
+    const resolved = resolveSeriesResumePointer(
+      episodes,
+      data.progress[item.id],
+      data.watchedEpisodes,
+      item.id,
+    ).pointer;
+    setEpisode((curr) =>
+      curr && curr.season === resolved.season && curr.episode === resolved.episode ? curr : resolved,
+    );
+  }, [episodes, initialEpisode, item.id, item.type]);
 
-  const streams = useHybridStreams(item, episode, mode === "stream");
+  const currentEp = episodes.find(
+    (e) => e.season === episode?.season && e.episode === episode?.episode,
+  );
+  const nextEp = useMemo(
+    () => (episode ? findNextEpisode(regularEpisodes, episode) : undefined),
+    [regularEpisodes, episode],
+  );
+
+  const isNative = isNativeApp();
+  const streams = useHybridStreams(item, episode, isNative && mode === "stream");
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [failedSourceIds, setFailedSourceIds] = useState<string[]>([]);
+
+  // Web external embed provider state (ignored on native Android where Stremio/ExoPlayer runs)
+  const [webProviderId, setWebProviderId] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(WEB_PROVIDER_KEY);
+      if (saved && defaultProviderManager.get(saved)) return saved;
+    } catch {
+      /* ignore */
+    }
+    return defaultProviderManager.getDefault().id;
+  });
+  const [webCompatMode, setWebCompatMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(WEB_COMPAT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleSwitchWebProvider = useCallback((id: string) => {
+    setWebProviderId(id);
+    setPanel(null);
+    try {
+      window.localStorage.setItem(WEB_PROVIDER_KEY, id);
+    } catch {
+      /* ignore */
+    }
+    const p = defaultProviderManager.get(id);
+    if (p) ui.toast(`Servidor: ${p.shortName}`);
+  }, []);
+
+  const handleRotateWebProvider = useCallback(() => {
+    setWebProviderId((curr) => {
+      const next = defaultProviderManager.getNextProviderId(curr);
+      try {
+        window.localStorage.setItem(WEB_PROVIDER_KEY, next);
+      } catch {
+        /* ignore */
+      }
+      const p = defaultProviderManager.get(next);
+      if (p) ui.toast(`Servidor: ${p.shortName}`);
+      return next;
+    });
+  }, []);
+
+  const handleToggleWebCompat = useCallback(() => {
+    setWebCompatMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(WEB_COMPAT_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      ui.toast(next ? "Modo compatible activado" : "Modo seguro activado");
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     setSelectedSourceId(null);
@@ -105,7 +207,9 @@ function PlayerView({
   const root = useRef<HTMLDivElement>(null);
   const idle = useRef<number | undefined>(undefined);
   const [fullscreen, setFullscreen] = useState(false);
-  const [panel, setPanel] = useState<Panel>(null);
+  const [panel, setPanel] = useState<Panel>(initialPanel ?? null);
+  const [manualSourceMode, setManualSourceMode] = useState(initialPanel === "servers");
+  const [launchNonce, setLaunchNonce] = useState(0);
   const [chrome, setChrome] = useState(true);
 
   const showChrome = useCallback(() => {
@@ -142,6 +246,8 @@ function PlayerView({
   const handleSelectSource = useCallback((sourceId: string) => {
     setFailedSourceIds((prev) => prev.filter((id) => id !== sourceId));
     setSelectedSourceId(sourceId);
+    setManualSourceMode(false);
+    setLaunchNonce((n) => n + 1);
     setPanel(null);
   }, []);
 
@@ -167,6 +273,8 @@ function PlayerView({
     }
 
     setSelectedSourceId(next.id);
+    setManualSourceMode(false);
+    setLaunchNonce((n) => n + 1);
     setPanel(null);
     ui.toast(`Fuente: ${next.addonName} · ${next.label}`, "accent");
   }, [streams.playableCandidates, activeSource?.id, selectedSourceId, failedSet]);
@@ -216,12 +324,12 @@ function PlayerView({
         else if (!document.fullscreenElement) close();
       } else if (e.key === "f" || e.key === "F") {
         toggleFullscreen();
-      } else if (
-        (e.key === "s" || e.key === "S") &&
-        mode === "stream" &&
-        streams.playableCandidates.length > 1
-      ) {
-        handleNextSource();
+      } else if ((e.key === "s" || e.key === "S") && mode === "stream") {
+        if (!isNative) {
+          handleRotateWebProvider();
+        } else if (streams.playableCandidates.length > 1) {
+          handleNextSource();
+        }
       } else if ((e.key === "e" || e.key === "E") && episodes.length > 0) {
         setPanel((p) => (p === "episodes" ? null : "episodes"));
       } else if (e.key === "a" || e.key === "A" || e.key === "o" || e.key === "O") {
@@ -237,18 +345,36 @@ function PlayerView({
     showChrome,
     episodes.length,
     mode,
+    isNative,
     streams.playableCandidates.length,
     handleNextSource,
+    handleRotateWebProvider,
   ]);
 
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (panel !== null) {
+        e.preventDefault();
+        setPanel(null);
+      }
+    };
+    window.addEventListener("zenova:player-back", onBack);
+    return () => window.removeEventListener("zenova:player-back", onBack);
+  }, [panel]);
+
   const goToEpisode = useCallback(
-    (ep: Episode | EpisodePointer) => {
-      if (episode) actions.setEpisodeWatched(item.id, episode.season, episode.episode, true);
+    (ep: Episode | EpisodePointer, opts?: { markCurrentWatched?: boolean }) => {
+      manualEpisodeSwitchRef.current = true;
       const next = { season: ep.season, episode: ep.episode };
+      if (opts?.markCurrentWatched && episode) {
+        actions.advanceSeriesProgress(item, episode, next);
+      } else {
+        const estDuration = (item.runtimeMinutes ?? (item.type === "series" ? 45 : 120)) * 60;
+        actions.saveProgress(item, 0, estDuration, next);
+      }
       setEpisode(next);
+      setManualSourceMode(false);
       setPanel(null);
-      const estDuration = (item.runtimeMinutes ?? (item.type === "series" ? 45 : 120)) * 60;
-      actions.saveProgress(item, 0, estDuration, next);
     },
     [episode, item],
   );
@@ -279,27 +405,49 @@ function PlayerView({
       className="fixed inset-0 z-[90] bg-black select-none"
     >
       {mode === "stream" ? (
-        <StreamEngine
-          item={item}
-          episode={episode}
-          currentEp={currentEp}
-          nextEp={nextEp}
-          episodesCount={episodes.length}
-          streams={streams}
-          activeSource={activeSource}
-          failedSourceIds={failedSourceIds}
-          onSelectSource={handleSelectSource}
-          onNextSource={handleNextSource}
-          onSourceError={handleSourceError}
-          onOpenSettings={openSettings}
-          onSwitchMode={() => {
-            setPanel(null);
-            setMode("trailer");
-          }}
-          onNextEpisode={nextEp ? () => goToEpisode(nextEp) : undefined}
-          onClose={close}
-          setPanel={setPanel}
-        />
+        isNative ? (
+          <StreamEngine
+            item={item}
+            episode={episode}
+            currentEp={currentEp}
+            nextEp={nextEp}
+            episodesCount={episodes.length}
+            streams={streams}
+            activeSource={activeSource}
+            failedSourceIds={failedSourceIds}
+            panel={panel}
+            manualSourceMode={manualSourceMode}
+            launchNonce={launchNonce}
+            onSelectSource={handleSelectSource}
+            onNextSource={handleNextSource}
+            onSourceError={handleSourceError}
+            onOpenSettings={openSettings}
+            onSwitchMode={() => {
+              setPanel(null);
+              setMode("trailer");
+            }}
+            onNextEpisode={
+              nextEp ? () => goToEpisode(nextEp, { markCurrentWatched: true }) : undefined
+            }
+            onClose={close}
+            setPanel={setPanel}
+          />
+        ) : (
+          <WebEmbedEngine
+            {...shared}
+            providerId={webProviderId}
+            compatMode={webCompatMode}
+            onToggleCompatMode={handleToggleWebCompat}
+            onRotateProvider={handleRotateWebProvider}
+            onSwitchMode={() => {
+              setPanel(null);
+              setMode("trailer");
+            }}
+            onNextEpisode={
+              nextEp ? () => goToEpisode(nextEp, { markCurrentWatched: true }) : undefined
+            }
+          />
+        )
       ) : (
         <TrailerEngine
           {...shared}
@@ -324,6 +472,17 @@ function PlayerView({
         onSelectSource={handleSelectSource}
         onNextSource={handleNextSource}
         onOpenSettings={openSettings}
+        webEmbed={
+          !isNative
+            ? {
+                providerId: webProviderId,
+                compatMode: webCompatMode,
+                onSwitchProvider: handleSwitchWebProvider,
+                onRotateProvider: handleRotateWebProvider,
+                onToggleCompatMode: handleToggleWebCompat,
+              }
+            : undefined
+        }
       />
     </motion.div>
   );
