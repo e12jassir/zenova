@@ -196,6 +196,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private int nextFallbackIndex = 0;
     private final ArrayList<String> failedSourceIds = new ArrayList<>();
     private boolean prewarmedNextFallback = false;
+    private String prewarmedFallbackHash = null;
     private int launchGeneration = 0;
 
     private boolean hasAutoSelectedAudio = false;
@@ -362,7 +363,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
         subtitleConfigs = parseSubtitles(subtitlesJson);
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(6_000, 24_000, 600, 1_500)
+            .setBufferDurationsMs(5_000, 22_000, 450, 1_200)
             .build();
 
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -511,6 +512,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
             public void onRenderedFirstFrame() {
                 isBuffering = false;
                 stopStatusPolling();
+                dropPrewarmedFallbackIfUnused();
                 loadingOverlay.setVisibility(View.GONE);
                 if (!isInPiP()) {
                     playerView.setUseController(true);
@@ -638,8 +640,22 @@ public class ExoPlayerActivity extends AppCompatActivity {
         if (nextFallbackIndex >= fallbackQueue.size()) return;
         FallbackSourceEntry next = fallbackQueue.get(nextFallbackIndex);
         if (next != null && !TextUtils.isEmpty(next.url)) {
+            String nextHash = !TextUtils.isEmpty(next.torrHash)
+                ? next.torrHash
+                : TorrServerManager.extractInfoHashFromUrl(next.url);
+            if (!TextUtils.isEmpty(nextHash) && !nextHash.equalsIgnoreCase(torrHash)) {
+                prewarmedFallbackHash = nextHash;
+            }
             TorrServerManager.warmTorrentAsync(next.url);
         }
+    }
+
+    private void dropPrewarmedFallbackIfUnused() {
+        if (!TextUtils.isEmpty(prewarmedFallbackHash)
+            && !prewarmedFallbackHash.equalsIgnoreCase(torrHash)) {
+            TorrServerManager.dropTorrentAsync(prewarmedFallbackHash);
+        }
+        prewarmedFallbackHash = null;
     }
 
     private boolean trySwitchToNextFallback(String reasonPrefix) {
@@ -2000,6 +2016,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
         if (!TextUtils.isEmpty(torrHash)) {
             TorrServerManager.dropTorrentAsync(torrHash);
         }
+        dropPrewarmedFallbackIfUnused();
         super.onDestroy();
         if (player != null) {
             player.release();

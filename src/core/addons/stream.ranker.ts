@@ -437,8 +437,11 @@ export function scoreStreamCandidate(
   } else if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
   }
-  if (meta.codec === "x264") score += 65;
+  if (meta.codec === "x264") score += 75;
   else if (meta.codec === "HEVC") score -= dataSaver ? 10 : 30;
+  // Most Android phones (e.g. Snapdragon 778G) and budget 4K TVs lack hardware AV1 silicon;
+  // software dav1d decoding drops frames and stalls startup for 10-20s even at 400+ KB/s.
+  else if (meta.codec === "AV1") score -= 520;
 
   return score;
 }
@@ -450,6 +453,7 @@ function isFastSpanishCandidate(
   if (!candidate.streamUrl) return false;
   if (!hasSpanishAudioTag(candidate.meta)) return false;
   if (candidate.meta.isDirectHttp) return true;
+  if (candidate.meta.codec === "AV1") return false;
   const seeds = candidate.meta.seeders ?? 0;
   if (seeds < 10) return false;
   const maxFastGb = prefs.quality === "4k" ? 20 : 8.5;
