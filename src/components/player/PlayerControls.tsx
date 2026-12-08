@@ -67,13 +67,13 @@ export function Scrubber({
           />
         </div>
         <div
-          className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent ring-4 ring-accent/25 transition-transform duration-300 ease-[var(--ease-spring)] group-hover/scrub:scale-100"
+          className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-fg ring-4 ring-white/25 transition-transform duration-300 ease-[var(--ease-spring)] group-hover/scrub:scale-100"
           style={{ left: `${shown}%` }}
         />
       </div>
       {hoverX !== null && duration > 0 && (
         <div
-          className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-md bg-black/80 px-2 py-1 text-xs font-bold tabular-nums"
+          className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-md bg-black/80 px-2 py-1 text-xs font-semibold tabular-nums"
           style={{ left: `${hoverX * 100}%` }}
         >
           {formatClock(hoverX * duration)}
@@ -106,7 +106,7 @@ export function CtrlButton({
       className={cx(
         "flex h-11 items-center justify-center gap-2 rounded-full transition-colors",
         wide ? "px-3" : "w-11",
-        active ? "text-accent" : "text-fg hover:bg-white/10",
+        active ? "text-fg/70" : "text-fg hover:bg-white/10",
       )}
     >
       {children}
@@ -133,7 +133,7 @@ export function Popover({
           transition={{ duration: 0.2 }}
           className="glass absolute right-0 bottom-14 z-20 w-60 rounded-2xl refract p-2 shadow-2xl"
         >
-          <div className="px-3 pt-2 pb-2 text-xs font-bold tracking-wider text-dim uppercase">
+          <div className="px-3 pt-2 pb-2 text-xs font-semibold tracking-wider text-dim uppercase">
             {title}
           </div>
           {children}
@@ -161,7 +161,7 @@ export function PopItem({
       )}
     >
       {children}
-      {active && <Check className="size-4 text-accent" />}
+      {active && <Check className="size-4 text-fg/70" />}
     </button>
   );
 }

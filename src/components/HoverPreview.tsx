@@ -16,7 +16,6 @@ import { Bezel } from "./Bezel";
 import { IconButton } from "./Buttons";
 import { RateButton } from "./RateButton";
 import { SmartImage, TitleLogo } from "./SmartImage";
-import { PlatformWordmark } from "./Wordmarks";
 import { YouTubeBackdrop } from "./YouTubeBackdrop";
 
 export function HoverPreview() {
@@ -121,11 +120,6 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-raised via-raised/40 to-transparent" />
-          {item.source && (
-            <span className="absolute top-3.5 left-4 h-4 text-white/90">
-              <PlatformWordmark id={item.source} mono />
-            </span>
-          )}
           <div className="absolute bottom-3 left-4 h-[34%] w-[58%]">
             <TitleLogo item={item} className="size-full" textClassName="text-2xl" />
           </div>
@@ -156,7 +150,16 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
               whileTap={{ scale: 0.95 }}
               onClick={() => {
                 hover.close();
-                ui.play(item);
+                if (item.type === "series" && !resumable) {
+                  ui.openDetails(item);
+                } else {
+                  ui.play(
+                    item,
+                    progress?.season !== undefined && progress?.episode !== undefined
+                      ? { season: progress.season, episode: progress.episode }
+                      : undefined,
+                  );
+                }
               }}
               className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-fg pr-4 pl-3.5 text-sm font-semibold whitespace-nowrap text-ink transition-transform duration-500 ease-[var(--ease-spring)] hover:scale-[1.04]"
             >

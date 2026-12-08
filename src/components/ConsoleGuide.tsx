@@ -104,7 +104,7 @@ function GuidePanel() {
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: -24, opacity: 0 }}
         transition={{ duration: 0.28, ease: EASE_SPRING }}
-        className="flex h-full w-full max-w-[390px] flex-col overflow-y-auto border-r border-white/10 bg-raised/95 p-5 pb-[calc(1.25rem+var(--safe-bottom))] pt-[max(1.25rem,var(--safe-top))] shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border"
+        className="material-thick flex h-full w-full max-w-[380px] flex-col overflow-y-auto p-5 pb-[calc(1.25rem+var(--safe-bottom))] pt-[max(1.25rem,var(--safe-top))] shadow-[0_30px_80px_-20px_rgb(0_0_0/0.95)] sm:rounded-[28px]"
       >
         {/* Header: Circular Character Identity + Clock + Close */}
         <div
@@ -112,9 +112,10 @@ function GuidePanel() {
           className="flex items-center justify-between gap-3 pb-4"
         >
           <div className="flex min-w-0 items-center gap-3">
-            <span className="rounded-full p-[2px] ring-2 ring-accent">
+            <span className="rounded-full shadow-[0_0_0_1px_rgb(255_255_255/0.18)]">
               <Avatar
                 index={profile.avatar}
+                avatarId={profile.avatarId}
                 imageUrl={profile.avatarImage}
                 universeId={profile.universeId}
                 alt={profile.name}
@@ -123,9 +124,9 @@ function GuidePanel() {
               />
             </span>
             <div className="min-w-0">
-              <div className="truncate text-base font-bold text-fg">{profile.name}</div>
+              <div className="truncate text-[17px] font-semibold tracking-[-0.02em] text-fg">{profile.name}</div>
               {atmosphere.universe && (
-                <div className="truncate text-xs font-medium text-accent">
+                <div className="truncate text-xs font-medium text-fg/60">
                   {atmosphere.universe.characterName} · {atmosphere.universe.name}
                 </div>
               )}
@@ -135,7 +136,7 @@ function GuidePanel() {
                     {cloud.error ? (
                       <CloudOff className="size-3 text-danger" />
                     ) : (
-                      <Cloud className="size-3 text-accent" />
+                      <Cloud className="size-3 text-fg/60" />
                     )}
                     <span className="truncate">@{cloud.username}</span>
                   </>
@@ -152,23 +153,23 @@ function GuidePanel() {
             type="button"
             onClick={() => ui.closeGuide()}
             aria-label="Cerrar menú"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-muted transition hover:text-fg"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-fg/70 transition-[background-color,color,transform] duration-200 hover:bg-white/[0.14] hover:text-fg active:scale-95"
           >
             <X className="size-4" />
           </button>
         </div>
 
         {/* Quick Actions */}
-        <div data-tv-row="guide-actions" className="grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-4">
+        <div data-tv-row="guide-actions" className="grid grid-cols-2 gap-2 pt-2">
           <button
             type="button"
             onClick={() => {
               ui.closeGuide();
               navigate({ name: "me" });
             }}
-            className="flex min-h-10 items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-fg transition hover:bg-white/[0.1]"
+            className="flex min-h-10 items-center justify-center gap-2 rounded-2xl bg-white/[0.06] px-3 py-2 text-[13px] font-medium text-fg transition-[background-color,transform] duration-200 hover:bg-white/[0.1] active:scale-[0.98]"
           >
-            <UserRound className="size-3.5 text-accent" />
+            <UserRound className="size-3.5 text-fg/60" />
             <span>Mi perfil</span>
           </button>
           <button
@@ -177,17 +178,17 @@ function GuidePanel() {
               ui.closeGuide();
               navigate({ name: "settings" });
             }}
-            className="flex min-h-10 items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-fg transition hover:bg-white/[0.1]"
+            className="flex min-h-10 items-center justify-center gap-2 rounded-2xl bg-white/[0.06] px-3 py-2 text-[13px] font-medium text-fg transition-[background-color,transform] duration-200 hover:bg-white/[0.1] active:scale-[0.98]"
           >
-            <Settings className="size-3.5 text-accent" />
+            <Settings className="size-3.5 text-fg/60" />
             <span>Ajustes</span>
           </button>
         </div>
 
         {/* Quick Resume (Xbox Series X|S style) */}
         {quickResume.length > 0 && (
-          <section className="mt-5">
-            <h3 className="mb-2.5 text-xs font-semibold text-muted">Quick Resume</h3>
+          <section className="mt-6">
+            <h3 className="eyebrow mb-3 text-fg/45">Quick Resume</h3>
             <div className="space-y-2">
               {quickResume.map(({ item, prog }) => {
                 const pct = prog.duration
@@ -207,7 +208,7 @@ function GuidePanel() {
                             : undefined,
                         );
                       }}
-                      className="flex w-full items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-2 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
+                      className="flex w-full items-center gap-3 rounded-2xl bg-white/[0.05] p-2 text-left transition-[background-color] duration-200 hover:bg-white/[0.09]"
                     >
                       <span className="relative h-12 w-20 shrink-0 overflow-hidden rounded-xl bg-surface">
                         <SmartImage
@@ -221,7 +222,7 @@ function GuidePanel() {
                         </span>
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-bold text-fg sm:text-sm">
+                        <span className="block truncate text-[13.5px] font-medium text-fg">
                           {item.title}
                         </span>
                         <span className="numeric block text-[11px] text-muted">
@@ -244,12 +245,12 @@ function GuidePanel() {
         )}
 
         {/* Audio Priority */}
-        <section className="mt-5">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-muted">
-            <Volume2 className="size-3.5 text-accent" />
+        <section className="mt-6">
+          <div className="eyebrow mb-3 flex items-center gap-1.5 text-fg/45">
+            <Volume2 className="size-3 text-fg/45" />
             <span>Audio preferido</span>
           </div>
-          <div data-tv-row="guide-audio" className="grid grid-cols-3 gap-1.5 rounded-full bg-white/[0.05] p-1">
+          <div data-tv-row="guide-audio" className="grid grid-cols-3 gap-1 rounded-full bg-white/[0.06] p-1">
             {AUDIO_OPTIONS.map((opt) => {
               const selected = activeAudio === opt.id;
               return (
@@ -264,7 +265,7 @@ function GuidePanel() {
                     ui.toast(`Audio: ${opt.label}`, "accent");
                   }}
                   className={cx(
-                    "min-h-9 rounded-full px-2 text-xs font-semibold transition",
+                    "min-h-9 rounded-full px-2 text-[13px] font-medium transition-[background-color,color] duration-200",
                     selected
                       ? "bg-fg text-ink"
                       : "text-muted hover:text-fg",
@@ -278,8 +279,8 @@ function GuidePanel() {
         </section>
 
         {/* Character Atmosphere & Preset Themes */}
-        <section className="mt-5">
-          <h3 className="mb-2 text-xs font-semibold text-muted">Tema visual</h3>
+        <section className="mt-6">
+          <h3 className="eyebrow mb-3 text-fg/45">Tema visual</h3>
           {atmosphere.universe && (
             <div data-tv-row="guide-universe-theme" className="mb-2">
               <button
@@ -290,10 +291,10 @@ function GuidePanel() {
                   ui.toast(`Tema de ${atmosphere.universe?.characterName}`, "accent");
                 }}
                 className={cx(
-                  "flex min-h-10 w-full items-center justify-between gap-2.5 rounded-full border px-3.5 text-xs font-semibold transition",
+                  "flex min-h-10 w-full items-center justify-between gap-2.5 rounded-2xl px-3.5 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200",
                   atmosphere.usingUniverseTheme
-                    ? "border-accent/60 bg-accent/15 text-fg"
-                    : "border-white/10 bg-white/[0.04] text-muted hover:text-fg",
+                    ? "bg-white/[0.12] text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.22)]"
+                    : "bg-white/[0.05] text-fg/65 hover:text-fg",
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -305,7 +306,7 @@ function GuidePanel() {
                     Personaje: {atmosphere.universe.characterName}
                   </span>
                 </span>
-                <span className="shrink-0 text-[10px] font-bold text-accent">
+                <span className="shrink-0 text-[11px] font-medium text-fg/55">
                   {atmosphere.usingUniverseTheme ? "Activo" : "Usar"}
                 </span>
               </button>
@@ -325,10 +326,10 @@ function GuidePanel() {
                     ui.toast(`Tema ${t.name}`, "accent");
                   }}
                   className={cx(
-                    "flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition",
+                    "flex min-h-10 items-center gap-2 rounded-2xl px-3 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200",
                     active
-                      ? "border-accent/60 bg-white/[0.1] text-fg"
-                      : "border-white/10 bg-white/[0.03] text-muted hover:text-fg",
+                      ? "bg-white/[0.12] text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.22)]"
+                      : "bg-white/[0.05] text-fg/65 hover:text-fg",
                   )}
                 >
                   <span
@@ -345,8 +346,8 @@ function GuidePanel() {
         </section>
 
         {/* Circular Profile Switcher */}
-        <section className="mt-5 border-t border-white/[0.07] pt-4">
-          <h3 className="mb-3 text-xs font-semibold text-muted">Cambiar perfil</h3>
+        <section className="mt-6">
+          <h3 className="eyebrow mb-3 text-fg/45">Cambiar perfil</h3>
           {profiles.filter((p) => p.id !== profile.id).length > 0 && (
             <div data-tv-row="guide-profiles" className="mb-3 flex flex-wrap gap-3">
               {profiles
@@ -359,11 +360,15 @@ function GuidePanel() {
                       ui.closeGuide();
                       switchToProfile(p);
                     }}
-                    className="group flex flex-col items-center gap-1 text-center"
+                    className="round-picker group flex flex-col items-center gap-1.5 text-center transition-transform duration-150 active:scale-95"
                   >
-                    <span className="relative rounded-full p-[1.5px] ring-1 ring-white/20 transition group-hover:ring-accent">
+                    <span
+                      data-round-ring
+                      className="relative rounded-full p-[2px] ring-1 ring-white/20 transition-all duration-300 ease-[var(--ease-spring)] group-hover:scale-105 group-hover:ring-white/50"
+                    >
                       <Avatar
                         index={p.avatar}
+                        avatarId={p.avatarId}
                         imageUrl={p.avatarImage}
                         universeId={p.universeId}
                         alt={p.name}
@@ -391,9 +396,9 @@ function GuidePanel() {
                 ui.closeGuide();
                 ui.editProfile(profile.id);
               }}
-              className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-3 text-xs font-semibold text-fg transition hover:bg-white/[0.1]"
+              className="flex min-h-10 items-center justify-center gap-1.5 rounded-2xl bg-white/[0.06] px-3 text-[13px] font-medium text-fg transition-[background-color,transform] duration-200 hover:bg-white/[0.1] active:scale-[0.98]"
             >
-              <Pencil className="size-3.5 text-accent" />
+              <Pencil className="size-3.5 text-fg/60" />
               <span>Personaje</span>
             </button>
             <button
@@ -402,7 +407,7 @@ function GuidePanel() {
                 ui.closeGuide();
                 actions.signOut();
               }}
-              className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-3 text-xs font-semibold text-muted transition hover:text-fg"
+              className="flex min-h-10 items-center justify-center gap-1.5 rounded-2xl bg-white/[0.06] px-3 text-[13px] font-medium text-fg/70 transition-[background-color,color,transform] duration-200 hover:bg-white/[0.1] hover:text-fg active:scale-[0.98]"
             >
               <Users className="size-3.5" />
               <span>Todos</span>
@@ -416,7 +421,7 @@ function GuidePanel() {
                 ui.closeGuide();
                 ui.editProfile(null);
               }}
-              className="mt-2 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-dashed border-white/15 bg-white/[0.02] px-3 text-xs font-semibold text-accent transition hover:bg-white/[0.06]"
+              className="mt-2 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/15 px-3 text-[13px] font-medium text-fg/75 transition-[background-color,color] duration-200 hover:bg-white/[0.05] hover:text-fg"
             >
               <Plus className="size-3.5" />
               <span>Nuevo perfil</span>

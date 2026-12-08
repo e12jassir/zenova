@@ -27,7 +27,7 @@ import {
 } from "../../lib/android-player";
 import { cx } from "../../lib/format";
 import type { HybridStreamsState } from "../../lib/native-stream";
-import { actions, appStore, getProfileData } from "../../lib/store";
+import { actions, appStore, getProfileData, useProfileData } from "../../lib/store";
 import { resolveProfileAtmosphere } from "../../lib/universes";
 import type { Episode, EpisodePointer, MediaItem } from "../../lib/types";
 import { NativePlayer } from "../NativePlayer";
@@ -52,6 +52,9 @@ export interface StreamEngineProps {
   streams: HybridStreamsState;
   activeSource: PlayableStreamCandidate | null;
   failedSourceIds: string[];
+  panel: Panel;
+  manualSourceMode?: boolean;
+  launchNonce?: number;
   onSelectSource: (sourceId: string) => void;
   onNextSource: () => void;
   onSourceError: (sourceId: string) => void;
@@ -66,10 +69,14 @@ export function StreamEngine({
   item,
   episode,
   currentEp,
+  nextEp,
   episodesCount,
   streams,
   activeSource,
   failedSourceIds,
+  panel,
+  manualSourceMode = false,
+  launchNonce = 0,
   onSelectSource,
   onNextSource,
   onSourceError,
@@ -79,6 +86,7 @@ export function StreamEngine({
   onClose,
   setPanel,
 }: StreamEngineProps) {
+  const { settings } = useProfileData();
   const failedSet = useMemo(() => new Set(failedSourceIds), [failedSourceIds]);
 
   const nativeInitialTime = useMemo(() => {
@@ -91,6 +99,10 @@ export function StreamEngine({
 
   const episodeText = episode
     ? `T${episode.season}:E${episode.episode}${currentEp ? ` · ${currentEp.title}` : ""}`
+    : undefined;
+
+  const nextEpisodeLabel = nextEp
+    ? `T${nextEp.season}:E${nextEp.episode} · ${nextEp.title}`
     : undefined;
 
   const isAndroidNative = canUseAndroidExoPlayer();
@@ -106,33 +118,61 @@ export function StreamEngine({
   const latestRef = useRef({
     item,
     episode,
+    nextEp,
+    autoplayNext: settings.autoplayNext,
     onSourceError,
     onNextEpisode,
     onClose,
     setPanel,
   });
-  latestRef.current = { item, episode, onSourceError, onNextEpisode, onClose, setPanel };
+  latestRef.current = {
+    item,
+    episode,
+    nextEp,
+    autoplayNext: settings.autoplayNext,
+    onSourceError,
+    onNextEpisode,
+    onClose,
+    setPanel,
+  };
 
   const handleExoResult = useCallback((sourceId: string, res: AndroidPlaybackResult) => {
     const latest = latestRef.current;
-    if (res.duration > 0 && res.currentTime > 0) {
+    const finishedEp =
+      res.completed || (res.duration > 0 && res.currentTime / res.duration > 0.94);
+
+    if (latest.item.type === "series" && latest.episode && (finishedEp || res.nextEpisode)) {
+      actions.advanceSeriesProgress(latest.item, latest.episode, latest.nextEp);
+    } else if (res.duration > 0 && res.currentTime > 0) {
       actions.saveProgress(latest.item, res.currentTime, res.duration, latest.episode);
     }
+
     if (res.hadError) {
       latest.onSourceError(sourceId);
+    } else if (res.openEpisodes) {
+      latest.setPanel("episodes");
     } else if (res.switchSource) {
       latest.setPanel("servers");
-    } else if (res.completed && latest.onNextEpisode) {
+    } else if (
+      (res.nextEpisode || (res.completed && latest.autoplayNext)) &&
+      latest.onNextEpisode
+    ) {
       latest.onNextEpisode();
     } else {
       latest.onClose();
     }
   }, []);
 
+  const handleEpisodeCompleted = useCallback(() => {
+    if (item.type === "series" && episode) {
+      actions.advanceSeriesProgress(item, episode, nextEp);
+    }
+  }, [item, episode, nextEp]);
+
   const startExoPlayerPromise = useCallback(
     (source: PlayableStreamCandidate, force = false): Promise<AndroidPlaybackResult> | null => {
       if (!source.streamUrl) return null;
-      const launchKey = `${item.id}:${episode?.season ?? ""}:${episode?.episode ?? ""}:${source.id}`;
+      const launchKey = `${item.id}:${episode?.season ?? ""}:${episode?.episode ?? ""}:${source.id}:${launchNonce}`;
 
       if (!force && inFlightAndroidLaunch?.key === launchKey) {
         return inFlightAndroidLaunch.promise;
@@ -140,10 +180,16 @@ export function StreamEngine({
 
       const rawHeaders = (source as CandidateWithHeaders).requestHeaders;
       const headers = rawHeaders ? { ...rawHeaders } : undefined;
-      const { settings } = getProfileData();
+      const profileData = getProfileData();
+      const liveSettings = profileData.settings;
+      const prev = profileData.progress[item.id];
+      const sameEp =
+        !episode || (prev?.season === episode.season && prev?.episode === episode.episode);
+      const liveInitialTime =
+        prev && !prev.completed && sameEp && prev.position > 10 ? prev.position : undefined;
       const state = appStore.get();
       const activeProfile = state.profiles.find((p) => p.id === state.activeProfileId);
-      const playbackPrefs = settings.playbackPrefs;
+      const playbackPrefs = liveSettings.playbackPrefs;
 
       const promise = playInAndroidExoPlayer({
         url: source.streamUrl,
@@ -156,10 +202,20 @@ export function StreamEngine({
           label: s.label,
           lang: s.lang,
         })),
-        initialTimeSec: nativeInitialTime,
+        initialTimeSec: liveInitialTime,
         preferredAudio: playbackPrefs.audio,
-        preferredSubtitle: settings.subtitles,
-        accentColor: resolveProfileAtmosphere(activeProfile, settings).palette.accent,
+        preferredSubtitle: liveSettings.subtitles,
+        accentColor: resolveProfileAtmosphere(activeProfile, liveSettings).palette.accent,
+        hasNextEpisode: Boolean(nextEp),
+        nextEpisodeLabel,
+        hasEpisodes: episodesCount > 0,
+        autoplayNext: liveSettings.autoplayNext,
+        targetFilename: source.filename,
+        imdbId: item.id,
+        season: episode?.season,
+        episode: episode?.episode,
+        isMovie: item.type === "movie",
+        torrHash: source.infoHash,
       }).finally(() => {
         if (inFlightAndroidLaunch?.promise === promise) {
           inFlightAndroidLaunch = null;
@@ -169,7 +225,18 @@ export function StreamEngine({
       inFlightAndroidLaunch = { key: launchKey, promise };
       return promise;
     },
-    [item.id, item.title, episode?.season, episode?.episode, episodeText, nativeInitialTime],
+    [
+      item.id,
+      item.title,
+      item.type,
+      episode?.season,
+      episode?.episode,
+      episodeText,
+      launchNonce,
+      nextEp,
+      nextEpisodeLabel,
+      episodesCount,
+    ],
   );
 
   const launchExoPlayer = useCallback(() => {
@@ -188,7 +255,15 @@ export function StreamEngine({
   }, [isAndroidNative, activeSource, startExoPlayerPromise, handleExoResult]);
 
   useEffect(() => {
-    if (!isAndroidNative || !activeSource?.streamUrl) return;
+    if (
+      !isAndroidNative ||
+      panel !== null ||
+      manualSourceMode ||
+      streams.loading ||
+      !activeSource?.streamUrl
+    ) {
+      return;
+    }
     let alive = true;
     const sourceId = activeSource.id;
     const promise = startExoPlayerPromise(activeSource, false);
@@ -208,6 +283,10 @@ export function StreamEngine({
     };
   }, [
     isAndroidNative,
+    panel,
+    manualSourceMode,
+    streams.loading,
+    launchNonce,
     activeSource?.id,
     activeSource?.streamUrl,
     startExoPlayerPromise,
@@ -226,21 +305,42 @@ export function StreamEngine({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/50" />
 
-        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between px-4 pt-4 sm:px-8 sm:pt-6">
+        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 pt-4 sm:px-8 sm:pt-6">
           <button
             type="button"
             onClick={onClose}
             aria-label="Volver"
-            className="flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/10 text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent refract"
+            className="flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/10 text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25 refract"
           >
             <ArrowLeft className="size-5" />
           </button>
+
+          <div className="flex items-center gap-2">
+            {episodesCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setPanel("episodes")}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
+              >
+                <ListVideo className="size-4" />
+                <span>Episodios</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPanel("servers")}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
+            >
+              <Layers className="size-4 text-fg/70" />
+              <span>Fuentes</span>
+            </button>
+          </div>
         </div>
 
         <div className="relative z-10 flex flex-col items-center gap-4 px-6 text-center">
-          <div className="size-14 animate-spin rounded-full border-[3px] border-white/15 border-t-accent" />
+          <div className="size-14 animate-spin rounded-full border-[3px] border-white/15 border-t-fg" />
           <div>
-            <p className="text-base font-bold tracking-wide text-fg sm:text-lg">
+            <p className="text-base font-semibold tracking-wide text-fg sm:text-lg">
               Buscando la mejor fuente…
             </p>
             <p className="mt-1 text-xs text-muted sm:text-sm">
@@ -265,11 +365,11 @@ export function StreamEngine({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-black/60" />
 
-          <div className="glass relative z-10 w-full max-w-lg rounded-3xl border border-line p-7 shadow-2xl refract">
-            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-accent/20 text-accent">
-              <Play className="ml-0.5 size-6 fill-accent" />
+          <div className="glass relative z-10 w-full max-w-lg rounded-[24px] border border-line p-7 shadow-2xl refract">
+            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-white/[0.08] text-fg/70">
+              <Play className="ml-0.5 size-6 fill-current" />
             </span>
-            <h2 className="text-lg font-bold text-fg sm:text-xl">
+            <h2 className="text-lg font-semibold text-fg sm:text-xl">
               Reproduciendo en ExoPlayer…
             </h2>
             <p className="mt-1 truncate text-sm font-medium text-fg/90">{item.title}</p>
@@ -278,13 +378,13 @@ export function StreamEngine({
             )}
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-              <span className="rounded-full bg-accent/20 px-2.5 py-0.5 text-xs font-semibold text-accent">
+              <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[13px] font-medium text-fg/70">
                 {activeSource.addonName}
               </span>
               {activeSource.badges.map((badge) => (
                 <span
                   key={badge}
-                  className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-fg/85"
+                  className="rounded-full bg-white/10 px-2.5 py-0.5 text-[13px] font-medium text-fg/85"
                 >
                   {badge}
                 </span>
@@ -296,7 +396,7 @@ export function StreamEngine({
                 type="button"
                 onClick={launchExoPlayer}
                 aria-label="Abrir reproductor"
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-[13px] font-medium text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <Play className="size-4 fill-ink" />
                 <span>Abrir de nuevo</span>
@@ -304,15 +404,25 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={() => setPanel("servers")}
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
-                <Layers className="size-4 text-accent" />
+                <Layers className="size-4 text-fg/70" />
                 <span>Cambiar fuente</span>
               </button>
+              {episodesCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPanel("episodes")}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
+                >
+                  <ListVideo className="size-4" />
+                  <span>Episodios</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <ArrowLeft className="size-4" />
                 <span>Volver</span>
@@ -342,6 +452,10 @@ export function StreamEngine({
         onOpenEpisodes={episodesCount > 0 ? () => setPanel("episodes") : undefined}
         onSwitchToTrailer={item.trailers.length > 0 ? onSwitchMode : undefined}
         onNextEpisode={onNextEpisode}
+        autoplayNext={settings.autoplayNext}
+        preferredSubtitle={settings.subtitles}
+        nextEpisodeLabel={nextEpisodeLabel}
+        onEpisodeCompleted={handleEpisodeCompleted}
         onClose={onClose}
       />
     );
@@ -350,7 +464,10 @@ export function StreamEngine({
   // Estado 3: Selector de Fuentes Zenova (cuando autoPick está desactivado o se requiere selección manual)
   if (!streams.loading && !activeSource && streams.playableCandidates.length > 0) {
     return (
-      <div className="relative flex size-full flex-col overflow-hidden bg-black">
+      <div
+        data-player-selector="true"
+        className="relative flex size-full flex-col overflow-hidden bg-black"
+      >
         <SmartImage
           src={item.background}
           alt=""
@@ -366,12 +483,12 @@ export function StreamEngine({
               type="button"
               onClick={onClose}
               aria-label="Volver"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent refract"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25 refract"
             >
               <ArrowLeft className="size-5" />
             </button>
             <div className="min-w-0">
-              <h2 className="truncate text-lg font-bold text-fg sm:text-xl">{item.title}</h2>
+              <h2 className="truncate text-lg font-semibold text-fg sm:text-xl">{item.title}</h2>
               {episodeText && <p className="truncate text-xs text-muted sm:text-sm">{episodeText}</p>}
             </div>
           </div>
@@ -381,7 +498,7 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={() => setPanel("episodes")}
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-semibold text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <ListVideo className="size-4" />
                 <span>Episodios</span>
@@ -391,7 +508,7 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={onSwitchMode}
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-semibold text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <Film className="size-4" />
                 <span>Tráiler</span>
@@ -400,7 +517,7 @@ export function StreamEngine({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-semibold text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
             >
               <Settings className="size-4" />
               <span>Ajustes</span>
@@ -410,14 +527,14 @@ export function StreamEngine({
 
         {/* Selector central */}
         <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center overflow-y-auto px-4 py-6 sm:px-8">
-          <div className="glass rounded-3xl border border-line p-5 shadow-2xl sm:p-7 refract">
+          <div className="glass rounded-[24px] border border-line p-5 shadow-2xl sm:p-7 refract">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-2xl bg-accent/20 text-accent">
+                <span className="flex size-10 items-center justify-center rounded-2xl bg-white/[0.08] text-fg/70">
                   <Sparkles className="size-5" />
                 </span>
                 <div>
-                  <h3 className="text-base font-bold text-fg sm:text-lg">
+                  <h3 className="text-base font-semibold text-fg sm:text-lg">
                     Selector de Fuentes Zenova
                   </h3>
                   <p className="text-xs text-muted">
@@ -428,9 +545,9 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={() => setPanel("servers")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-xs font-semibold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
-                <Layers className="size-3.5 text-accent" />
+                <Layers className="size-3.5 text-fg/70" />
                 <span>Ver todas ({streams.candidates.length})</span>
               </button>
             </div>
@@ -444,29 +561,29 @@ export function StreamEngine({
                     type="button"
                     onClick={() => onSelectSource(candidate.id)}
                     className={cx(
-                      "group flex w-full items-center justify-between gap-4 rounded-2xl border p-4 text-left transition hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-accent",
+                      "group flex w-full items-center justify-between gap-4 rounded-2xl border p-4 text-left transition hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-white/25",
                       failed
                         ? "border-amber-500/25 bg-amber-500/[0.06] hover:bg-amber-500/15"
-                        : "border-white/10 bg-white/[0.05] hover:border-accent/40 hover:bg-white/10",
+                        : "border-white/10 bg-white/[0.05] hover:border-white/30 hover:bg-white/10",
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-xs font-black text-fg group-hover:bg-accent group-hover:text-accent-ink">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-xs font-semibold text-fg group-hover:bg-fg group-hover:text-ink">
                         #{idx + 1}
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-bold text-fg">
+                          <span className="truncate text-sm font-semibold text-fg">
                             {candidate.label}
                           </span>
                           {failed && (
-                            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
                               Falló antes · Reintentar
                             </span>
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                          <span className="font-semibold text-accent">{candidate.addonName}</span>
+                          <span className="font-semibold text-fg/70">{candidate.addonName}</span>
                           {candidate.badges.map((badge) => (
                             <span
                               key={badge}
@@ -509,7 +626,7 @@ export function StreamEngine({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent refract"
+          className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:scale-105 hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25 refract"
         >
           <ArrowLeft className="size-4" />
           <span>Volver</span>
@@ -519,7 +636,7 @@ export function StreamEngine({
           <button
             type="button"
             onClick={() => setPanel("episodes")}
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent refract"
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-[13px] font-medium text-fg backdrop-blur-xl transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25 refract"
           >
             <ListVideo className="size-4" />
             <span>Episodios</span>
@@ -527,27 +644,27 @@ export function StreamEngine({
         )}
       </div>
 
-      <div className="glass relative z-10 max-w-lg rounded-3xl border border-line p-7 shadow-2xl refract">
+      <div className="glass relative z-10 max-w-lg rounded-[24px] border border-line p-7 shadow-2xl refract">
         {hasLocalEngineCandidates ? (
           <>
-            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-accent/20 text-accent">
+            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-white/[0.08] text-fg/70">
               <Server className="size-6" />
             </span>
-            <h2 className="text-lg font-bold text-fg sm:text-xl">
+            <h2 className="text-lg font-semibold text-fg sm:text-xl">
               {streams.candidates.length} fuentes P2P (1080p/4K) encontradas
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">
               Para reproducir torrents directamente en el navegador necesitas activar{" "}
               <strong className="text-fg">Stremio Service</strong> (
-              <code className="text-xs text-accent">127.0.0.1:11470</code>) o{" "}
+              <code className="text-xs text-fg/70">127.0.0.1:11470</code>) o{" "}
               <strong className="text-fg">TorrServer</strong> (
-              <code className="text-xs text-accent">127.0.0.1:8090</code>) en Ajustes.
+              <code className="text-xs text-fg/70">127.0.0.1:8090</code>) en Ajustes.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-[13px] font-medium text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <Settings className="size-4" />
                 <span>Configurar motor local</span>
@@ -555,16 +672,16 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={() => setPanel("servers")}
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
-                <Layers className="size-4 text-accent" />
+                <Layers className="size-4 text-fg/70" />
                 <span>Ver fuentes</span>
               </button>
               {item.trailers.length > 0 && (
                 <button
                   type="button"
                   onClick={onSwitchMode}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
                 >
                   <Film className="size-4" />
                   <span>Ver tráiler</span>
@@ -574,10 +691,10 @@ export function StreamEngine({
           </>
         ) : !streams.hasConfiguredSources ? (
           <>
-            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-accent/20 text-accent">
+            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-white/[0.08] text-fg/70">
               <Puzzle className="size-6" />
             </span>
-            <h2 className="text-lg font-bold text-fg sm:text-xl">
+            <h2 className="text-lg font-semibold text-fg sm:text-xl">
               Configura tus fuentes de streaming
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -589,7 +706,7 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-[13px] font-medium text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <Settings className="size-4" />
                 <span>Configurar Addons</span>
@@ -598,7 +715,7 @@ export function StreamEngine({
                 <button
                   type="button"
                   onClick={onSwitchMode}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
                 >
                   <Film className="size-4" />
                   <span>Ver tráiler</span>
@@ -608,21 +725,26 @@ export function StreamEngine({
           </>
         ) : (
           <>
-            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-accent/20 text-accent">
+            <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-white/[0.08] text-fg/70">
               <AlertTriangle className="size-6" />
             </span>
-            <h2 className="text-lg font-bold text-fg sm:text-xl">
+            <h2 className="text-lg font-semibold text-fg sm:text-xl">
               No se encontraron streams reproducibles
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">
               No hay fuentes directas disponibles para <strong className="text-fg">{item.title}</strong>{" "}
               en tus addons activos en este momento.
             </p>
+            {streams.errors.length > 0 && (
+              <p className="mt-2 text-xs text-amber-300/85">
+                {streams.errors.map((e) => `${e.addonName}: ${e.reason}`).join(" · ")}
+              </p>
+            )}
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={streams.refresh}
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-xs font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-2.5 text-[13px] font-medium text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <RefreshCw className="size-4" />
                 <span>Reintentar</span>
@@ -630,7 +752,7 @@ export function StreamEngine({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
               >
                 <Settings className="size-4" />
                 <span>Ajustes de Addons</span>
@@ -639,7 +761,7 @@ export function StreamEngine({
                 <button
                   type="button"
                   onClick={onSwitchMode}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-[13px] font-medium text-fg transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/25"
                 >
                   <Film className="size-4" />
                   <span>Ver tráiler</span>

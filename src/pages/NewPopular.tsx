@@ -1,10 +1,9 @@
-import { motion } from "motion/react";
-import { Bell, BellRing, Check, Info, Play, Plus, Star } from "lucide-react";
+import { Info, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { currentYear, genreLabel } from "../lib/cinemeta";
 import { cx, durationLabel, longDate, shortDate } from "../lib/format";
 import { useCatalog } from "../lib/hooks";
-import { actions, useActiveProfile, useProfileData } from "../lib/store";
+import { useActiveProfile } from "../lib/store";
 import { ui } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
 import { ExploreSubnav } from "../components/ExploreSubnav";
@@ -93,157 +92,80 @@ export function NewPopular() {
 }
 
 function FeedRow({ item, index, ranked }: { item: MediaItem; index: number; ranked: boolean }) {
-  const data = useProfileData();
-  const inList = data.list.includes(item.id);
-  const reminded = data.reminders.includes(item.id);
   const date = shortDate(item.released);
   const upcoming = date ? date.date.getTime() > Date.now() : false;
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 40 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-      className="grid max-w-6xl grid-cols-[3.25rem_1fr] gap-4 sm:grid-cols-[5.5rem_1fr] sm:gap-8"
-    >
+    <article className="grid max-w-6xl grid-cols-[3.25rem_1fr] gap-4 sm:grid-cols-[5.5rem_1fr] sm:gap-8">
       <div className="pt-2 text-center">
         {ranked ? (
-          <span className="numeric block text-6xl leading-none font-black tracking-[-0.06em] text-transparent [-webkit-text-stroke:2px_color-mix(in_oklab,var(--color-fg)_55%,transparent)] sm:text-8xl">
+          <span className="numeric block text-6xl leading-none font-semibold tracking-[-0.06em] text-transparent [-webkit-text-stroke:2px_color-mix(in_oklab,var(--color-fg)_55%,transparent)] sm:text-8xl">
             {index + 1}
           </span>
         ) : date ? (
           <>
-            <div className="text-xs font-bold tracking-[0.2em] text-muted sm:text-sm">
+            <div className="text-xs font-semibold tracking-[0.08em] text-muted sm:text-sm">
               {date.month}
             </div>
             <div className="display text-4xl leading-none sm:text-6xl">{date.day}</div>
           </>
         ) : null}
       </div>
-      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr] xl:gap-8">
+      <div className="lift rounded-2xl">
         <button
+          type="button"
           onClick={() => ui.openDetails(item)}
-          className="group/feed relative aspect-video overflow-hidden rounded-2xl bg-surface text-left refract transition duration-500 hover:ring-white/25"
+          className="group/feed grid w-full gap-5 rounded-2xl border border-line-hi bg-surface/65 p-3 text-left transition-colors hover:border-white/30 sm:p-4 xl:grid-cols-[1.35fr_1fr] xl:gap-8"
         >
-          <SmartImage
-            src={item.background}
-            alt=""
-            className="absolute inset-0 size-full object-cover transition-transform duration-[2s] ease-out-expo group-hover/feed:scale-[1.07]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
-          <div className="absolute bottom-4 left-5 h-[32%] w-[55%]">
-            <TitleLogo item={item} className="size-full" textClassName="text-3xl" />
-          </div>
-          <span className="absolute top-1/2 left-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 scale-75 items-center justify-center rounded-full border border-white/40 bg-black/40 opacity-0 backdrop-blur-md transition duration-500 group-hover/feed:scale-100 group-hover/feed:opacity-100">
-            <Info className="size-7" />
-          </span>
-          {upcoming && (
-            <span className="absolute top-4 left-4 rounded-md bg-accent px-2 py-1 text-[11px] font-extrabold tracking-wider text-accent-ink uppercase">
-              Próximamente
+          <span className="relative aspect-video overflow-hidden rounded-xl bg-surface">
+            <SmartImage
+              src={item.background}
+              alt=""
+              className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out-expo group-hover/feed:scale-[1.05]"
+            />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+            <span className="absolute bottom-4 left-5 h-[32%] w-[55%]">
+              <TitleLogo item={item} className="size-full" textClassName="text-3xl" />
             </span>
-          )}
+            <span className="absolute top-1/2 left-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 scale-90 items-center justify-center rounded-full border border-white/40 bg-black/50 opacity-0 backdrop-blur-md transition duration-200 group-hover/feed:scale-100 group-hover/feed:opacity-100">
+              <Info className="size-6" />
+            </span>
+            {upcoming && (
+              <span className="absolute top-3 left-3 rounded-md bg-fg px-2 py-1 text-[11px] font-semibold tracking-wider text-ink uppercase">
+                Próximamente
+              </span>
+            )}
+          </span>
+          <span className="flex flex-col justify-center">
+            <p className="mb-1 text-sm font-semibold text-muted">
+              {upcoming
+                ? `Disponible el ${longDate(item.released)}`
+                : item.released
+                  ? `Estrenado el ${longDate(item.released)}`
+                  : item.releaseInfo}
+            </p>
+            <h3 className="mb-2 text-2xl font-semibold tracking-tight">{item.title}</h3>
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm text-fg/75">
+              <span>{item.type === "series" ? "Serie" : "Película"}</span>
+              {durationLabel(item) && <span>{durationLabel(item)}</span>}
+              {item.imdbRating > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Star className="size-3.5 fill-current text-fg/70" /> {item.imdbRating.toFixed(1)}
+                </span>
+              )}
+            </div>
+            <p className="mb-3 line-clamp-4 leading-relaxed text-fg/80">{item.synopsis}</p>
+            <div className="flex flex-wrap gap-1.5 text-sm text-muted">
+              {item.genres.slice(0, 4).map((g, i) => (
+                <span key={g} className="flex items-center gap-1.5">
+                  {i > 0 && <span className="size-1 rounded-full bg-dim" />}
+                  {genreLabel(g)}
+                </span>
+              ))}
+            </div>
+          </span>
         </button>
-        <div className="flex flex-col justify-center">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {upcoming ? (
-              <ActionPill
-                active={reminded}
-                onClick={() =>
-                  ui.toast(
-                    actions.toggleReminder(item)
-                      ? "Te avisaremos del estreno"
-                      : "Recordatorio eliminado",
-                    "accent",
-                  )
-                }
-                icon={reminded ? <BellRing className="size-4" /> : <Bell className="size-4" />}
-              >
-                {reminded ? "Recordatorio activo" : "Recordarme"}
-              </ActionPill>
-            ) : (
-              <ActionPill
-                primary
-                onClick={() => ui.play(item)}
-                icon={<Play className="size-4 fill-ink" />}
-              >
-                Reproducir
-              </ActionPill>
-            )}
-            <ActionPill
-              active={inList}
-              onClick={() =>
-                ui.toast(
-                  actions.toggleList(item) ? "Agregado a Mi lista" : "Eliminado de Mi lista",
-                  "success",
-                )
-              }
-              icon={inList ? <Check className="size-4" /> : <Plus className="size-4" />}
-            >
-              Mi lista
-            </ActionPill>
-          </div>
-          <p className="mb-1 text-sm font-semibold text-muted">
-            {upcoming
-              ? `Disponible el ${longDate(item.released)}`
-              : item.released
-                ? `Estrenado el ${longDate(item.released)}`
-                : item.releaseInfo}
-          </p>
-          <h3 className="mb-2 text-2xl font-bold tracking-tight">{item.title}</h3>
-          <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm text-fg/75">
-            <span>{item.type === "series" ? "Serie" : "Película"}</span>
-            {durationLabel(item) && <span>{durationLabel(item)}</span>}
-            {item.imdbRating > 0 && (
-              <span className="inline-flex items-center gap-1">
-                <Star className="size-3.5 fill-accent text-accent" /> {item.imdbRating.toFixed(1)}
-              </span>
-            )}
-          </div>
-          <p className="mb-3 line-clamp-4 leading-relaxed text-fg/80">{item.synopsis}</p>
-          <div className="flex flex-wrap gap-1.5 text-sm text-muted">
-            {item.genres.slice(0, 4).map((g, i) => (
-              <span key={g} className="flex items-center gap-1.5">
-                {i > 0 && <span className="size-1 rounded-full bg-dim" />}
-                {genreLabel(g)}
-              </span>
-            ))}
-          </div>
-        </div>
       </div>
-    </motion.article>
-  );
-}
-
-function ActionPill({
-  children,
-  icon,
-  onClick,
-  active,
-  primary,
-}: {
-  children: React.ReactNode;
-  icon: React.ReactNode;
-  onClick: () => void;
-  active?: boolean;
-  primary?: boolean;
-}) {
-  return (
-    <motion.button
-      whileHover={{ scale: 1.04 }}
-      whileTap={{ scale: 0.96 }}
-      onClick={onClick}
-      className={cx(
-        "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition-colors",
-        primary
-          ? "bg-fg text-ink hover:bg-white"
-          : active
-            ? "bg-accent/20 text-accent ring-1 ring-accent/50"
-            : "bg-white/10 text-fg hover:bg-white/20",
-      )}
-    >
-      {icon}
-      {children}
-    </motion.button>
+    </article>
   );
 }

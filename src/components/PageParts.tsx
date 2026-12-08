@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { genreLabel } from "../lib/cinemeta";
 import { cx } from "../lib/format";
@@ -7,7 +6,6 @@ import { navigate } from "../lib/router";
 import type { MediaItem, MediaType } from "../lib/types";
 import { LandscapeCard, PosterCard } from "./Cards";
 import { GUTTER } from "./Rail";
-import { Bezel } from "./Bezel";
 import { SmartImage } from "./SmartImage";
 
 export function PageHeader({
@@ -15,41 +13,30 @@ export function PageHeader({
   title,
   subtitle,
   children,
+  className,
 }: {
   eyebrow?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }) {
   return (
-    <header className={cx("pt-24 pb-8 md:pt-24", GUTTER)}>
+    <header className={cx("pt-24 pb-8 md:pt-28", GUTTER, className)}>
       {eyebrow && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="eyebrow mb-4 text-accent"
-        >
+        <div className="eyebrow mb-3 text-fg/45">
           {eyebrow}
-        </motion.div>
+        </div>
       )}
-      <motion.h1
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="display text-[2.6rem] sm:text-[3.6rem] lg:text-[4.4rem]"
-      >
+      <h1 className="display text-[2.3rem] leading-[1.02] text-fg sm:text-[3.1rem] lg:text-[3.8rem]">
         {title}
-      </motion.h1>
+      </h1>
       {subtitle && (
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { delay: 0.15 } }}
-          className="mt-4 max-w-[60ch] text-base leading-relaxed text-muted sm:text-[17px]"
-        >
+        <p className="mt-3.5 max-w-[58ch] text-[15px] leading-relaxed text-muted sm:text-[16.5px]">
           {subtitle}
-        </motion.p>
+        </p>
       )}
-      {children && <div className="mt-7">{children}</div>}
+      {children && <div className="mt-6">{children}</div>}
     </header>
   );
 }
@@ -88,21 +75,15 @@ export function MediaGrid({
             : "grid-cols-2 min-[520px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7",
         )}
       >
-        {items.map((item, i) => (
-          <motion.div
-            key={item.id}
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: (i % 12) * 0.03, ease: [0.22, 1, 0.36, 1] }}
-            className="relative"
-          >
+        {items.map((item) => (
+          <div key={item.id} className="relative">
             {variant === "landscape" ? (
               <LandscapeCard item={item} className="w-full" />
             ) : (
               <PosterCard item={item} className="w-full" />
             )}
             {renderExtra?.(item)}
-          </motion.div>
+          </div>
         ))}
         {loading &&
           Array.from({ length: variant === "landscape" ? 8 : 12 }, (_, i) => (
@@ -145,7 +126,6 @@ export const HUBS: Array<{ genre: string; from: string; to: string; type: MediaT
 export function HubTile({
   hub,
   className,
-  index = 0,
 }: {
   hub: (typeof HUBS)[number];
   className?: string;
@@ -156,38 +136,45 @@ export function HubTile({
   const { items } = useCatalog({ type: hub.type, genre: hub.genre }, visible);
   const cover = items.find((i) => i.background);
   return (
-    <motion.button
+    <button
       ref={ref}
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
-      transition={{ duration: 0.7, delay: (index % 6) * 0.05, ease: [0.22, 1, 0.36, 1] }}
+      type="button"
       onClick={() => navigate({ name: "genre", genre: hub.genre })}
       className={cx(
-        "group/hub lift relative block shrink-0 snap-start rounded-[20px] text-left",
+        "group/hub lift card-frame relative block w-full shrink-0 snap-start overflow-hidden rounded-xl bg-surface text-left",
         className,
       )}
     >
-      <Bezel radius={20} pad={4}>
-        <div className="relative aspect-[16/9] overflow-hidden bg-surface">
-          {cover && (
-            <SmartImage
-              src={cover.background}
-              alt=""
-              className="absolute inset-0 size-full object-cover transition-transform duration-[1.4s] ease-[var(--ease-spring)] group-hover/hub:scale-110"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/10" />
-          <span
-            className="absolute bottom-3.5 left-4 h-[3px] w-6 origin-left rounded-full transition-transform duration-500 ease-[var(--ease-spring)] group-hover/hub:scale-x-[2.2]"
-            style={{ background: hub.from }}
+      <div className="relative aspect-[16/9] w-full overflow-hidden">
+        {cover && (
+          <SmartImage
+            src={cover.background}
+            alt=""
+            className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-[var(--ease-glide)] group-hover/hub:scale-[1.04]"
           />
-          <span className="absolute bottom-6 left-4 text-[1.35rem] font-semibold tracking-[-0.02em] drop-shadow-lg sm:text-[1.5rem]">
-            {genreLabel(hub.genre)}
-          </span>
-        </div>
-      </Bezel>
-    </motion.button>
+        )}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-40 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/hub:opacity-100 group-focus-visible/hub:opacity-100"
+          style={{
+            background: `radial-gradient(ellipse 92% 82% at 14% 100%, ${hub.from}44 0%, ${hub.to}52 54%, transparent 100%)`,
+          }}
+        />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/hub:opacity-100 group-focus-visible/hub:opacity-100"
+          style={{
+            background: `radial-gradient(circle at 86% 14%, ${hub.from}2b, transparent 62%)`,
+          }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/5" />
+        <span
+          className="absolute bottom-3.5 left-4 h-[3px] w-6 origin-left rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/hub:scale-x-[2] group-focus-visible/hub:scale-x-[2]"
+          style={{ background: hub.from }}
+        />
+        <span className="absolute bottom-6 left-4 right-4 truncate text-[1.28rem] font-semibold tracking-[-0.024em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] sm:text-[1.45rem]">
+          {genreLabel(hub.genre)}
+        </span>
+      </div>
+    </button>
   );
 }
 
@@ -203,18 +190,16 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="mx-auto flex max-w-md flex-col items-center py-20 text-center"
-    >
-      <div className="mb-5 flex size-20 items-center justify-center rounded-3xl bg-white/[0.05] text-accent refract">
+    <div className="mx-auto flex max-w-md flex-col items-center py-20 text-center">
+      <div className="material mb-6 flex size-16 items-center justify-center rounded-[20px] text-fg/70">
         {icon}
       </div>
-      <h3 className="mb-2 text-2xl font-semibold tracking-[-0.02em]">{title}</h3>
-      <p className="mb-6 text-muted">{message}</p>
+      <h3 className="mb-2 text-2xl font-semibold tracking-[-0.024em] text-fg">{title}</h3>
+      <p className="mb-7 max-w-[38ch] text-sm leading-relaxed text-muted sm:text-[15px]">
+        {message}
+      </p>
       {action}
-    </motion.div>
+    </div>
   );
 }
 
@@ -222,7 +207,6 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
-  id,
 }: {
   value: T;
   options: Array<{ id: T; label: ReactNode }>;
@@ -230,24 +214,20 @@ export function Segmented<T extends string>({
   id: string;
 }) {
   return (
-    <div className="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-white/[0.05] p-1 refract">
+    <div className="material no-scrollbar inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1">
       {options.map((o) => (
         <button
           key={o.id}
+          type="button"
           onClick={() => onChange(o.id)}
           className={cx(
-            "relative h-9 shrink-0 rounded-full px-4 text-[13px] font-semibold whitespace-nowrap",
-            value === o.id ? "text-ink" : "text-muted hover:text-fg",
+            "h-9 shrink-0 rounded-full px-4 text-[13.5px] font-medium tracking-[-0.01em] whitespace-nowrap transition-[color,background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97]",
+            value === o.id
+              ? "bg-fg text-ink"
+              : "text-fg/60 hover:text-fg",
           )}
         >
-          {value === o.id && (
-            <motion.span
-              layoutId={`seg-${id}`}
-              transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}
-              className="absolute inset-0 rounded-full bg-fg"
-            />
-          )}
-          <span className="relative">{o.label}</span>
+          {o.label}
         </button>
       ))}
     </div>

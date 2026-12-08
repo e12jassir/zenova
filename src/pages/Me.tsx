@@ -1,14 +1,17 @@
 import { motion, useInView, animate } from "motion/react";
 import {
   Bookmark,
+  CheckCircle2,
   Clapperboard,
   Clock,
   Cloud,
   Heart,
   ListVideo,
+  Loader2,
   LogOut,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   Repeat,
   Tv,
@@ -16,6 +19,14 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { genreLabel } from "../lib/cinemeta";
 import { cloudActions, useCloud } from "../lib/cloud";
+import {
+  approveDeviceCode,
+  clearPairCodeFromUrl,
+  formatDeviceCode,
+  isValidDeviceCode,
+  normalizeDeviceCodeInput,
+  readPendingPairCode,
+} from "../lib/device-auth";
 import { cx } from "../lib/format";
 import { navigate } from "../lib/router";
 import { actions, useActiveProfile, useProfileData } from "../lib/store";
@@ -71,10 +82,11 @@ export function Me() {
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
-            className="w-fit rounded-full p-[3px] ring-2 ring-accent shadow-2xl shadow-black/60"
+            className="w-fit rounded-full shadow-[0_0_0_1px_rgb(255_255_255/0.16),0_24px_50px_-18px_rgb(0_0_0/0.9)]"
           >
             <Avatar
               index={profile.avatar}
+              avatarId={profile.avatarId}
               imageUrl={profile.avatarImage}
               universeId={profile.universeId}
               alt={profile.name}
@@ -83,10 +95,10 @@ export function Me() {
             />
           </motion.div>
           <div className="flex-1">
-            <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-fg/70">
               <span>{profile.kids ? "Perfil infantil" : "Perfil"}</span>
               {atmosphere.universe && (
-                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-fg">
+                <span className="rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-2.5 py-0.5 text-[11px] font-medium text-fg">
                   {atmosphere.universe.characterName} · {atmosphere.universe.name}
                 </span>
               )}
@@ -99,19 +111,19 @@ export function Me() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => ui.editProfile(profile.id)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-fg px-5 py-2 text-xs font-bold text-ink transition hover:bg-white sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-fg px-5 py-2 text-[13px] font-medium text-ink transition hover:bg-white sm:text-sm"
             >
               <Pencil className="size-3.5" /> Personaje y perfil
             </button>
             <button
               onClick={() => actions.signOut()}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-4 py-2 text-xs font-semibold transition hover:bg-white/[0.12] sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-4 py-2 text-[13px] font-medium transition hover:bg-white/[0.12] sm:text-sm"
             >
               <Repeat className="size-3.5" /> Cambiar
             </button>
             <button
               onClick={() => ui.editProfile(null)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-4 py-2 text-xs font-semibold transition hover:bg-white/[0.12] sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-4 py-2 text-[13px] font-medium transition hover:bg-white/[0.12] sm:text-sm"
             >
               <Plus className="size-3.5" /> Nuevo
             </button>
@@ -119,18 +131,18 @@ export function Me() {
         </div>
       </section>
 
-      <section className={cx("mb-8", GUTTER)}>
+      <section className={cx("mb-8 space-y-4", GUTTER)}>
         <div className="glass flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
           {cloud.username ? (
             <>
               <div className="flex items-center gap-3.5">
-                <span className="flex size-11 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                <span className="flex size-11 items-center justify-center rounded-xl bg-white/[0.08] text-fg/70">
                   <Cloud className="size-5" />
                 </span>
                 <div>
-                  <div className="flex items-center gap-2 font-bold">
+                  <div className="flex items-center gap-2 font-semibold">
                     <span>Cuenta @{cloud.username}</span>
-                    <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-bold text-accent">
+                    <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-fg/70">
                       {cloud.syncing ? "Sincronizando..." : "En la nube"}
                     </span>
                   </div>
@@ -145,7 +157,7 @@ export function Me() {
                 <button
                   onClick={() => void cloudActions.syncNow()}
                   disabled={cloud.syncing}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-bold transition hover:bg-white/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-[13px] font-medium transition hover:bg-white/20 disabled:opacity-50"
                 >
                   <RefreshCw className={cx("size-3.5", cloud.syncing && "animate-spin")} />
                   Sincronizar
@@ -155,7 +167,7 @@ export function Me() {
                     cloudActions.logout();
                     ui.toast("Sesión cerrada");
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-danger/15 px-4 py-2 text-xs font-bold text-danger transition hover:bg-danger/25"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-danger/15 px-4 py-2 text-[13px] font-medium text-danger transition hover:bg-danger/25"
                 >
                   <LogOut className="size-3.5" />
                   Cerrar sesión
@@ -169,7 +181,7 @@ export function Me() {
                   <Cloud className="size-5" />
                 </span>
                 <div>
-                  <div className="font-bold">Estás mirando como invitado</div>
+                  <div className="font-semibold">Estás mirando como invitado</div>
                   <p className="text-sm text-muted">
                     Inicia sesión o crea una cuenta con usuario y contraseña para no perder tu progreso ni tu tema en otros dispositivos.
                   </p>
@@ -178,13 +190,13 @@ export function Me() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => ui.openAccountModal("login")}
-                  className="rounded-full bg-fg px-5 py-2 text-xs font-bold text-ink transition hover:bg-white"
+                  className="rounded-full bg-fg px-5 py-2 text-[13px] font-medium text-ink transition hover:bg-white"
                 >
                   Iniciar sesión
                 </button>
                 <button
                   onClick={() => ui.openAccountModal("register")}
-                  className="rounded-full bg-white/10 px-5 py-2 text-xs font-bold transition hover:bg-white/20"
+                  className="rounded-full bg-white/10 px-5 py-2 text-[13px] font-medium transition hover:bg-white/20"
                 >
                   Crear cuenta
                 </button>
@@ -192,6 +204,8 @@ export function Me() {
             </>
           )}
         </div>
+
+        <LinkTvCard username={cloud.username} />
       </section>
 
       <section className={cx("mb-14 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4", GUTTER)}>
@@ -222,8 +236,8 @@ export function Me() {
       </section>
 
       <section className={cx("mb-14 grid gap-6 lg:grid-cols-[1.2fr_1fr]", GUTTER)}>
-        <div className="rounded-3xl bg-white/[0.03] refract p-6 sm:p-8">
-          <h2 className="mb-1 text-xl font-bold">Tu ADN de géneros</h2>
+        <div className="rounded-[24px] bg-white/[0.03] refract p-6 sm:p-8">
+          <h2 className="mb-1 text-xl font-semibold">Tu ADN de géneros</h2>
           <p className="mb-6 text-sm text-muted">
             Calculado a partir de tus calificaciones, tu lista y lo que ves.
           </p>
@@ -236,7 +250,7 @@ export function Me() {
                   className="group/g block w-full text-left"
                 >
                   <div className="mb-1.5 flex justify-between text-sm font-semibold">
-                    <span className="group-hover/g:text-accent">{genreLabel(g.genre)}</span>
+                    <span className="group-hover/g:text-fg">{genreLabel(g.genre)}</span>
                     <span className="text-dim">{Math.round((g.weight / maxGenre) * 100)}%</span>
                   </div>
                   <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.07]">
@@ -327,9 +341,9 @@ function Stat({
       ref={ref}
       initial={{ opacity: 0, y: 20 }}
       animate={inView ? { opacity: 1, y: 0 } : {}}
-      className="rounded-3xl bg-white/[0.04] refract p-5 sm:p-6"
+      className="rounded-[24px] bg-white/[0.04] refract p-5 sm:p-6"
     >
-      <div className="mb-6 flex size-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
+      <div className="mb-6 flex size-10 items-center justify-center rounded-xl bg-white/[0.08] text-fg/70">
         {icon}
       </div>
       <div className="display text-4xl tabular-nums sm:text-5xl">
@@ -357,13 +371,204 @@ function Shortcut({
     <motion.button
       whileHover={{ y: -4 }}
       onClick={onClick}
-      className="flex flex-col justify-between rounded-3xl bg-white/[0.03] refract p-5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06]"
+      className="flex flex-col justify-between rounded-[24px] bg-white/[0.03] refract p-5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06]"
     >
-      <span className="mb-8 text-accent">{icon}</span>
+      <span className="mb-8 text-fg/70">{icon}</span>
       <span>
-        <span className="block font-bold">{title}</span>
+        <span className="block font-semibold">{title}</span>
         <span className="text-sm text-muted">{value}</span>
       </span>
     </motion.button>
+  );
+}
+
+function LinkTvCard({ username }: { username: string | null }) {
+  const initialPair = readPendingPairCode();
+  const [code, setCode] = useState(() => initialPair ?? "");
+  const [fromQr, setFromQr] = useState(() => Boolean(initialPair));
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [approvedCode, setApprovedCode] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const authorizeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const pending = readPendingPairCode();
+      if (!pending) return;
+      setCode(pending);
+      setFromQr(true);
+      setError(null);
+      setApprovedCode(null);
+    };
+    window.addEventListener("hashchange", syncFromUrl);
+    window.addEventListener("popstate", syncFromUrl);
+    return () => {
+      window.removeEventListener("hashchange", syncFromUrl);
+      window.removeEventListener("popstate", syncFromUrl);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fromQr) return;
+    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (username && isValidDeviceCode(code)) {
+      authorizeBtnRef.current?.focus();
+    }
+  }, [fromQr, username]);
+
+  // Keep guest view clean unless the user arrived by scanning a TV QR (?pair=XXXXXX).
+  if (!username && !fromQr) {
+    return null;
+  }
+
+  const valid = isValidDeviceCode(code);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid || submitting || !username) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await approveDeviceCode(code);
+      clearPairCodeFromUrl();
+      setApprovedCode(res.code);
+      setCode("");
+      setFromQr(false);
+      ui.toast("Smart TV autorizado correctamente", "success");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo autorizar el televisor.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!username) {
+    return (
+      <div
+        ref={cardRef}
+        className="glass flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/20 p-5"
+      >
+        <div className="flex items-center gap-3.5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-fg/70">
+            <QrCode className="size-5" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2 font-semibold">
+              <span>Vincular Smart TV</span>
+              {code && (
+                <span className="numeric rounded-full bg-white/[0.08] px-2.5 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-fg/70">
+                  {formatDeviceCode(code)}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-muted">
+              Inicia sesión en tu cuenta para autorizar tu televisor con un solo toque.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => ui.openAccountModal("login")}
+          className="inline-flex min-h-10 items-center gap-2 rounded-full bg-fg px-5 py-2 text-[13px] font-medium text-ink transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97]"
+        >
+          Iniciar sesión
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={cardRef}
+      className={cx(
+        "glass rounded-2xl p-5 transition-[border-color,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        fromQr && !approvedCode && "border border-white/20 bg-white/[0.08]",
+      )}
+    >
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-3.5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-fg/70">
+            <Tv className="size-5" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2 font-semibold">
+              <span>Vincular Smart TV</span>
+              {fromQr && !approvedCode && (
+                <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-fg/70">
+                  Código detectado
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-muted">
+              Escribe el código de 6 caracteres que aparece en tu televisor para iniciar sesión como{" "}
+              <span className="font-semibold text-fg">@{username}</span>.
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
+        >
+          <div className="relative">
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => {
+                setCode(normalizeDeviceCodeInput(e.target.value));
+                setError(null);
+                if (approvedCode) setApprovedCode(null);
+              }}
+              maxLength={9}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="ABC123"
+              aria-label="Código de 6 caracteres del televisor"
+              className="numeric min-h-11 w-full rounded-xl border border-white/14 bg-surface/90 px-4 py-2.5 font-mono text-base font-semibold tracking-[0.08em] text-fg uppercase placeholder:tracking-[0.08em] placeholder:text-dim outline-none transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus:border-white/35 focus:bg-surface-hi sm:w-44"
+            />
+            {code.length > 0 && (
+              <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[11px] font-semibold text-dim numeric">
+                {code.length}/6
+              </span>
+            )}
+          </div>
+
+          <button
+            ref={authorizeBtnRef}
+            type="submit"
+            disabled={!valid || submitting}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-fg px-5 py-2.5 text-xs font-semibold text-ink transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+          >
+            {submitting && <Loader2 className="size-4 animate-spin" />}
+            <span>Autorizar TV</span>
+          </button>
+        </form>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-3.5 rounded-xl border border-danger/35 bg-danger/12 px-4 py-2.5 text-xs font-medium text-danger sm:text-sm"
+        >
+          {error}
+        </div>
+      )}
+
+      {approvedCode && (
+        <div
+          role="status"
+          className="mt-3.5 flex items-center gap-2.5 rounded-xl border border-match/30 bg-match/12 px-4 py-2.5 text-xs font-medium text-match sm:text-sm"
+        >
+          <CheckCircle2 className="size-4 shrink-0" />
+          <span>
+            Smart TV autorizado ({formatDeviceCode(approvedCode)}). La sesión se abrirá en tu
+            televisor en unos segundos.
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

@@ -35,22 +35,21 @@ export function ContinueRail({
         const p = data.progress[item.id];
         const pct = p.duration ? (p.position / p.duration) * 100 : 0;
         const remaining = Math.max(1, Math.round((p.duration - p.position) / 60));
-        const label =
-          p.season && p.episode
-            ? `T${p.season}:E${p.episode} · Quedan ${remaining} min`
-            : `Quedan ${remaining} min`;
+        const hasEpisode = p.season !== undefined && p.episode !== undefined;
+        const episodePtr = hasEpisode ? { season: p.season!, episode: p.episode! } : undefined;
+        const label = hasEpisode
+          ? p.position === 0
+            ? `Siguiente · T${p.season}:E${p.episode}`
+            : `T${p.season}:E${p.episode} · Quedan ${remaining} min`
+          : `Quedan ${remaining} min`;
         return (
           <ContinueCard
             key={item.id}
             item={item}
             progress={pct}
             label={label}
-            onResume={() =>
-              ui.play(
-                item,
-                p.season && p.episode ? { season: p.season, episode: p.episode } : undefined,
-              )
-            }
+            onResume={() => ui.play(item, episodePtr)}
+            onDetails={() => ui.openDetails(item)}
             onRemove={() => {
               actions.removeProgress(item.id);
               ui.toast(`“${item.title}” se quitó de Continuar viendo`);

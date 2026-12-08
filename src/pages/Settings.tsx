@@ -1,5 +1,5 @@
-import { motion } from "motion/react";
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   Cloud,
@@ -7,14 +7,18 @@ import {
   EyeOff,
   Keyboard,
   Loader2,
+  Lock,
   LogOut,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
   Server,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canUseAndroidExoPlayer } from "../lib/android-player";
 import { isNativeApp } from "../lib/api";
 import { cloudActions, useCloud } from "../lib/cloud";
@@ -62,6 +66,7 @@ export function Settings() {
   const set = (patch: Partial<ProfileSettings>) => actions.updateSettings(patch);
   if (!profile) return null;
 
+  const isKids = Boolean(profile.kids);
   const atmosphere = resolveProfileAtmosphere(profile, s);
   const prefs = s.playbackPrefs ?? DEFAULT_PLAYBACK_PREFS;
   const updatePrefs = (patch: Partial<PlaybackPreferences>) => {
@@ -78,13 +83,14 @@ export function Settings() {
       />
 
       <div className={cx("grid max-w-5xl items-start gap-5 lg:grid-cols-2", GUTTER)}>
-        {/* 1. PERFIL Y PERSONAJE */}
-        <Card title="Perfil e identidad">
+        {/* 1. PERFIL Y SEGURIDAD */}
+        <Card title="Perfil y seguridad" icon={<ShieldCheck className="size-3.5 text-fg/45" />}>
           <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
             <div className="flex min-w-0 items-center gap-3.5">
-              <span className="rounded-full p-[2px] ring-2 ring-accent">
+              <span className="rounded-full p-[2px] ring-2 ring-fg/80">
                 <Avatar
                   index={profile.avatar}
+                  avatarId={profile.avatarId}
                   imageUrl={profile.avatarImage}
                   universeId={profile.universeId}
                   alt={profile.name}
@@ -94,14 +100,16 @@ export function Settings() {
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-base font-bold">{profile.name}</span>
-                  {profile.kids && (
-                    <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-bold text-accent">
+                  <span className="truncate text-base font-semibold tracking-[-0.015em] text-fg">
+                    {profile.name}
+                  </span>
+                  {isKids && (
+                    <span className="rounded-full border border-white/20 bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-fg/70 uppercase">
                       Infantil
                     </span>
                   )}
                 </div>
-                <div className="truncate text-xs text-muted">
+                <div className="mt-0.5 truncate text-xs text-muted">
                   {atmosphere.universe
                     ? `${atmosphere.universe.characterName} · ${atmosphere.universe.name}`
                     : "Tema personalizado"}
@@ -113,16 +121,16 @@ export function Settings() {
               <button
                 type="button"
                 onClick={() => ui.editProfile(profile.id)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-4 py-1.5 text-xs font-semibold text-fg transition hover:bg-white/[0.12]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.07] px-4 py-1.5 text-[13px] font-medium text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.1] active:scale-[0.97]"
               >
-                <Pencil className="size-3.5 text-accent" />
+                <Pencil className="size-3.5 text-fg/70" />
                 Editar
               </button>
               {profiles.length < 5 && (
                 <button
                   type="button"
                   onClick={() => ui.editProfile(null)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-fg px-4 py-1.5 text-xs font-bold text-ink transition hover:bg-white"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-fg px-4 py-1.5 text-[13px] font-medium text-ink transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97]"
                 >
                   <Plus className="size-3.5" />
                   Nuevo
@@ -145,10 +153,11 @@ export function Settings() {
                         if (p.pin) ui.requestPin(p.id, () => actions.selectProfile(p.id));
                         else actions.selectProfile(p.id);
                       }}
-                      className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pr-3 pl-1 text-xs font-semibold text-muted transition hover:border-white/25 hover:text-fg"
+                      className="flex items-center gap-2 rounded-full bg-white/[0.07] py-1 pr-3 pl-1 text-[13px] font-medium text-muted shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.08] hover:text-fg active:scale-[0.97]"
                     >
                       <Avatar
                         index={p.avatar}
+                        avatarId={p.avatarId}
                         imageUrl={p.avatarImage}
                         universeId={p.universeId}
                         alt={p.name}
@@ -156,6 +165,7 @@ export function Settings() {
                         className="size-6"
                       />
                       <span>{p.name}</span>
+                      {p.pin && <Lock className="size-3 text-dim" />}
                     </button>
                   ))}
               </div>
@@ -163,16 +173,16 @@ export function Settings() {
           )}
         </Card>
 
-        {/* 2. CUENTA Y NUBE */}
-        <Card title="Cuenta y sincronización">
+        {/* 2. CUENTA Y SINCRONIZACIÓN */}
+        <Card title="Cuenta y sincronización" icon={<Cloud className="size-3.5 text-fg/45" />}>
           {cloud.username ? (
             <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
               <div className="flex items-center gap-3">
-                <span className="flex size-11 items-center justify-center rounded-full bg-accent/15 text-accent">
+                <span className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-white/[0.08] text-fg/70">
                   <Cloud className="size-5" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold sm:text-base">@{cloud.username}</div>
+                  <div className="text-sm font-semibold text-fg sm:text-base">@{cloud.username}</div>
                   <div className="text-xs text-muted">
                     {cloud.syncing
                       ? "Sincronizando..."
@@ -187,7 +197,7 @@ export function Settings() {
                   type="button"
                   onClick={() => void cloudActions.syncNow()}
                   disabled={cloud.syncing}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold hover:bg-white/[0.12] disabled:opacity-50"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-3.5 py-1.5 text-[13px] font-medium text-fg transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.1] active:scale-[0.97] disabled:opacity-50"
                 >
                   <RefreshCw className={cx("size-3.5", cloud.syncing && "animate-spin")} />
                   Sincronizar
@@ -198,7 +208,7 @@ export function Settings() {
                     cloudActions.logout();
                     ui.toast("Sesión cerrada");
                   }}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-danger/15 px-3.5 py-1.5 text-xs font-semibold text-danger hover:bg-danger/25"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-danger/25 bg-danger/12 px-3.5 py-1.5 text-[13px] font-medium text-danger transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-danger/22 active:scale-[0.97]"
                 >
                   <LogOut className="size-3.5" />
                   Salir
@@ -208,7 +218,7 @@ export function Settings() {
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
               <div className="max-w-sm">
-                <div className="text-sm font-bold">Modo local</div>
+                <div className="text-sm font-semibold text-fg">Modo local</div>
                 <div className="mt-0.5 text-xs leading-relaxed text-muted">
                   Inicia sesión para llevar tus perfiles, progreso y temas entre tu teléfono y tu TV.
                 </div>
@@ -216,7 +226,7 @@ export function Settings() {
               <button
                 type="button"
                 onClick={() => ui.openAccountModal("login")}
-                className="inline-flex min-h-9 items-center gap-2 rounded-full bg-fg px-4 py-1.5 text-xs font-bold text-ink transition hover:bg-white"
+                className="inline-flex min-h-9 items-center gap-2 rounded-full bg-fg px-4 py-1.5 text-[13px] font-medium text-ink transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97]"
               >
                 <Cloud className="size-3.5" />
                 Conectar cuenta
@@ -225,8 +235,12 @@ export function Settings() {
           )}
         </Card>
 
-        {/* 3. TEMA E INTERFAZ ÚNICA */}
-        <Card title="Tema y apariencia" className="lg:col-span-2">
+        {/* 3. TEMA Y APARIENCIA */}
+        <Card
+          title="Tema y apariencia"
+          icon={<Palette className="size-3.5 text-fg/45" />}
+          className="lg:col-span-2"
+        >
           <div className="px-5 py-4">
             <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 lg:grid-cols-7">
               {atmosphere.universe && (
@@ -238,27 +252,29 @@ export function Settings() {
                   }}
                   aria-pressed={atmosphere.usingUniverseTheme}
                   className={cx(
-                    "flex min-w-[132px] shrink-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition sm:min-w-0",
+                    "flex min-w-[136px] shrink-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:min-w-0",
                     atmosphere.usingUniverseTheme
-                      ? "border-accent bg-accent/12"
-                      : "border-white/10 bg-white/[0.03] hover:border-white/25",
+                      ? "border-white/20 bg-white/[0.08]"
+                      : "border-white/[0.08] bg-white/[0.025] hover:border-white/[0.18] hover:bg-white/[0.05]",
                   )}
                 >
                   <Avatar
                     index={profile.avatar}
+                    avatarId={profile.avatarId}
+                    imageUrl={profile.avatarImage}
                     universeId={atmosphere.universe.id}
                     alt={atmosphere.universe.characterName}
                     rounded="rounded-full"
                     className="size-9 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-fg">
+                    <div className="truncate text-xs font-semibold text-fg">
                       {atmosphere.universe.characterName}
                     </div>
                     <div className="truncate text-[10.5px] text-muted">Tema propio</div>
                   </div>
                   {atmosphere.usingUniverseTheme && (
-                    <Check className="size-3.5 shrink-0 text-accent" strokeWidth={3} />
+                    <Check className="size-3.5 shrink-0 text-fg/70" strokeWidth={3} />
                   )}
                 </button>
               )}
@@ -276,10 +292,10 @@ export function Settings() {
                     }}
                     aria-pressed={active}
                     className={cx(
-                      "flex min-w-[120px] shrink-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition sm:min-w-0",
+                      "flex min-w-[124px] shrink-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:min-w-0",
                       active
-                        ? "border-accent bg-white/[0.08]"
-                        : "border-white/10 bg-white/[0.03] hover:border-white/25",
+                        ? "border-white/20 bg-white/[0.09]"
+                        : "border-white/[0.08] bg-white/[0.025] hover:border-white/[0.18] hover:bg-white/[0.05]",
                     )}
                   >
                     <span
@@ -289,12 +305,12 @@ export function Settings() {
                       }}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-bold text-fg">
+                      <div className="truncate text-xs font-semibold text-fg">
                         {id === "midnight" ? "OLED" : t.name}
                       </div>
-                      <div className="truncate text-[10.5px] text-muted"> Consola</div>
+                      <div className="truncate text-[10.5px] text-muted">Consola</div>
                     </div>
-                    {active && <Check className="size-3.5 shrink-0 text-accent" strokeWidth={3} />}
+                    {active && <Check className="size-3.5 shrink-0 text-fg/70" strokeWidth={3} />}
                   </button>
                 );
               })}
@@ -309,8 +325,12 @@ export function Settings() {
           />
         </Card>
 
-        {/* 4. REPRODUCCIÓN E IDIOMA (Unificado y limpio para Android y TV) */}
-        <Card title="Reproducción e idioma" className="lg:col-span-2">
+        {/* 4. REPRODUCCIÓN Y AHORRO DE DATOS */}
+        <Card
+          title="Reproducción y ahorro de datos"
+          icon={<SlidersHorizontal className="size-3.5 text-fg/45" />}
+          className="lg:col-span-2"
+        >
           <Row label="Audio preferido">
             <Options<PreferredAudio>
               value={prefs.audio}
@@ -346,17 +366,25 @@ export function Settings() {
             />
           </Row>
           <Toggle
+            label="Modo ahorro y carga rápida"
+            hint="Prioriza archivos livianos (< 1.6 GB) para gastar menos datos, menos RAM y arrancar más rápido."
+            checked={Boolean(prefs.dataSaver)}
+            onChange={(dataSaver) => updatePrefs({ dataSaver })}
+          />
+          <Toggle
             label="Siguiente episodio automático"
             hint="Reproduce el próximo episodio al terminar el actual."
             checked={s.autoplayNext}
             onChange={(v) => set({ autoplayNext: v })}
           />
-          <Toggle
-            label="Reproducción directa en 1 toque"
-            hint="Elige automáticamente la mejor fuente verificada y descarta grabaciones de cine."
-            checked={prefs.autoPick}
-            onChange={(autoPick) => updatePrefs({ autoPick, excludeCam: true })}
-          />
+          {!isKids && (
+            <Toggle
+              label="Reproducción directa en 1 toque"
+              hint="Elige automáticamente la mejor fuente verificada y descarta grabaciones de cine."
+              checked={prefs.autoPick}
+              onChange={(autoPick) => updatePrefs({ autoPick, excludeCam: true })}
+            />
+          )}
           {!isAndroidNative && isDesktopBrowser && (
             <Toggle
               label="Avances en portada"
@@ -367,19 +395,54 @@ export function Settings() {
           )}
         </Card>
 
-        {/* 5. FUENTES / ADDONS (Limpio en móvil, sin basura de PC) */}
-        <AddonsSettings settings={s} onUpdate={set} showDesktopEngine={isDesktopBrowser} />
+        {/* 5. FUENTES / ADDONS Y SERVIDOR — BLOQUEADO EN MODO INFANTIL */}
+        {isKids ? (
+          <Card
+            title="Fuentes y motor de reproducción"
+            icon={<Lock className="size-3.5 text-fg/45" />}
+            className="lg:col-span-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-5">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/[0.08] text-fg/70 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+                  <Lock className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-fg">
+                    Ajustes técnicos protegidos
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    Modo Infantil activo · Cambia a un perfil adulto para gestionar fuentes y motor
+                    de reproducción
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => actions.signOut()}
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full bg-fg px-4 py-2 text-[13px] font-medium text-ink transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97]"
+              >
+                <ArrowLeftRight className="size-3.5" />
+                Cambiar perfil
+              </button>
+            </div>
+          </Card>
+        ) : (
+          <>
+            <AddonsSettings settings={s} onUpdate={set} showDesktopEngine={isDesktopBrowser} />
 
-        {/* 6. SERVIDOR PERSONAL OPCIONAL (Colapsado por defecto si no está activo) */}
-        <JellyfinCard
-          key={profile.id}
-          config={s.jellyfin}
-          onSave={(jellyfin) => set({ jellyfin })}
-          onDisconnect={() => set({ jellyfin: undefined })}
-        />
+            {/* 6. SERVIDOR PERSONAL OPCIONAL (Colapsado por defecto si no está activo) */}
+            <JellyfinCard
+              key={profile.id}
+              config={s.jellyfin}
+              onSave={(jellyfin) => set({ jellyfin })}
+              onDisconnect={() => set({ jellyfin: undefined })}
+            />
+          </>
+        )}
 
         {/* 7. PRIVACIDAD Y DATOS */}
-        <Card title="Datos del perfil">
+        <Card title="Datos del perfil" icon={<Trash2 className="size-3.5 text-muted" />}>
           <DangerRow
             label="Borrar historial"
             hint="Limpia Continuar viendo y episodios marcados."
@@ -396,8 +459,8 @@ export function Settings() {
         {isDesktopBrowser && (
           <Card
             title="Atajos de teclado"
-            icon={<Keyboard className="size-4" />}
-            className="hidden lg:col-span-2 md:block"
+            icon={<Keyboard className="size-3.5 text-fg/45" />}
+            className="hidden md:block lg:col-span-2"
           >
             <div className="grid gap-x-10 gap-y-3 px-5 py-4 text-sm sm:grid-cols-2">
               {[
@@ -410,10 +473,10 @@ export function Settings() {
               ].map(([k, v]) => (
                 <div
                   key={k}
-                  className="flex items-center justify-between gap-4 border-b border-line pb-2.5"
+                  className="flex items-center justify-between gap-4 border-b border-white/[0.06] pb-2.5"
                 >
                   <span className="text-muted">{v}</span>
-                  <kbd className="rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-sans text-xs font-bold">
+                  <kbd className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 font-sans text-xs font-semibold text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
                     {k}
                   </kbd>
                 </div>
@@ -438,29 +501,22 @@ function Card({
   className?: string;
 }) {
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className={cx(
-        "overflow-hidden rounded-3xl border border-white/[0.07] bg-white/[0.03]",
-        className,
-      )}
-    >
-      <h2 className="flex items-center gap-2 border-b border-white/[0.06] px-5 py-3.5 text-xs font-semibold tracking-wide text-muted">
+    <section className={cx("min-w-0", className)}>
+      <h2 className="eyebrow mb-2.5 flex items-center gap-2 px-1 text-fg/45 [&_svg]:size-3.5">
         {icon}
-        {title}
+        <span>{title}</span>
       </h2>
-      <div className="divide-y divide-white/[0.06]">{children}</div>
-    </motion.section>
+      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[22px] bg-white/[0.035] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+        {children}
+      </div>
+    </section>
   );
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-      <span className="text-sm font-semibold sm:text-[15px]">{label}</span>
+      <span className="text-[15px] font-medium tracking-[-0.01em] text-fg">{label}</span>
       {children}
     </div>
   );
@@ -476,15 +532,18 @@ function Options<T extends string | number>({
   options: Array<{ id: T; label: string }>;
 }) {
   return (
-    <div className="flex flex-wrap justify-end gap-1 rounded-full bg-white/[0.06] p-1">
+    <div className="flex flex-wrap justify-end gap-1 rounded-full bg-white/[0.07] p-1 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
       {options.map((o) => (
         <button
           key={String(o.id)}
           type="button"
+          aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            "min-h-8 rounded-full px-3.5 py-1 text-xs font-semibold transition",
-            value === o.id ? "bg-fg text-ink" : "text-muted hover:text-fg",
+            "min-h-8 rounded-full px-3.5 py-1 text-[13px] font-medium transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]",
+            value === o.id
+              ? "bg-fg text-ink"
+              : "text-muted hover:text-fg",
           )}
         >
           {o.label}
@@ -610,14 +669,14 @@ function JellyfinCard({
   };
 
   return (
-    <Card title="Servidor personal">
+    <Card title="Servidor personal" icon={<Server className="size-3.5 text-fg/45" />}>
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-white/[0.02]"
+        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-[background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.03]"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-muted">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] text-muted">
             <Server className="size-4" />
           </span>
           <span className="min-w-0">
@@ -631,7 +690,7 @@ function JellyfinCard({
         </span>
         <ChevronDown
           className={cx(
-            "size-4 shrink-0 text-muted transition-transform duration-200",
+            "size-4 shrink-0 text-muted transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
             expanded && "rotate-180",
           )}
         />
@@ -651,7 +710,7 @@ function JellyfinCard({
                 setStatus(null);
               }}
               placeholder="https://jellyfin.tudominio.com"
-              className="w-full rounded-2xl border border-white/10 bg-black/35 px-4 py-2.5 text-sm text-fg placeholder:text-dim outline-none transition focus:border-accent"
+              className="w-full rounded-2xl border border-white/[0.09] bg-white/[0.03] px-4 py-2.5 text-sm text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] placeholder:text-dim outline-none transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus:border-white/35 focus:bg-white/[0.05]"
             />
           </label>
 
@@ -667,13 +726,13 @@ function JellyfinCard({
                   setStatus(null);
                 }}
                 placeholder="Clave generada en Jellyfin"
-                className="w-full rounded-2xl border border-white/10 bg-black/35 px-4 py-2.5 pr-11 text-sm text-fg placeholder:text-dim outline-none transition focus:border-accent"
+                className="w-full rounded-2xl border border-white/[0.09] bg-white/[0.03] px-4 py-2.5 pr-11 text-sm text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] placeholder:text-dim outline-none transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus:border-white/35 focus:bg-white/[0.05]"
               />
               <button
                 type="button"
                 onClick={() => setShowKey((v) => !v)}
                 aria-label={showKey ? "Ocultar API Key" : "Ver API Key"}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1.5 text-muted transition hover:text-fg"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1.5 text-muted transition-[color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:text-fg active:scale-[0.94]"
               >
                 {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
@@ -698,7 +757,7 @@ function JellyfinCard({
               type="button"
               disabled={busy}
               onClick={() => void handleTest()}
-              className="inline-flex min-h-9 items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-4 py-1.5 text-xs font-semibold transition hover:bg-white/[0.12] disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-2 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-4 py-1.5 text-[13px] font-medium text-fg transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.1] active:scale-[0.97] disabled:opacity-50"
             >
               {testing && <Loader2 className="size-3.5 animate-spin" />}
               Probar
@@ -707,7 +766,7 @@ function JellyfinCard({
               type="button"
               disabled={busy}
               onClick={() => void handleSave()}
-              className="inline-flex min-h-9 items-center gap-2 rounded-full bg-fg px-5 py-1.5 text-xs font-bold text-ink transition hover:bg-white disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-2 rounded-full bg-fg px-5 py-1.5 text-[13px] font-medium text-ink transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97] disabled:opacity-50"
             >
               {saving && <Loader2 className="size-3.5 animate-spin" />}
               Guardar
@@ -717,7 +776,7 @@ function JellyfinCard({
                 type="button"
                 disabled={busy}
                 onClick={handleDisconnect}
-                className="ml-auto rounded-full bg-danger/15 px-3.5 py-1.5 text-xs font-semibold text-danger transition hover:bg-danger/25 disabled:opacity-50"
+                className="ml-auto rounded-full border border-danger/25 bg-danger/12 px-3.5 py-1.5 text-[13px] font-medium text-danger transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-danger/22 active:scale-[0.97] disabled:opacity-50"
               >
                 Desconectar
               </button>
@@ -739,10 +798,18 @@ function DangerRow({
   onConfirm: () => void;
 }) {
   const [armed, setArmed] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
   return (
     <div className="flex items-center justify-between gap-4 px-5 py-3.5">
       <span className="min-w-0">
-        <span className="block text-sm font-semibold">{label}</span>
+        <span className="block text-sm font-semibold text-fg">{label}</span>
         <span className="block text-xs text-muted">{hint}</span>
       </span>
       <button
@@ -750,15 +817,19 @@ function DangerRow({
         onClick={() => {
           if (!armed) {
             setArmed(true);
-            window.setTimeout(() => setArmed(false), 3500);
+            if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+            timerRef.current = window.setTimeout(() => setArmed(false), 3500);
             return;
           }
+          if (timerRef.current !== null) window.clearTimeout(timerRef.current);
           setArmed(false);
           onConfirm();
         }}
         className={cx(
-          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
-          armed ? "bg-danger text-ink" : "bg-white/[0.06] text-danger hover:bg-danger/15",
+          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]",
+          armed
+            ? "border-danger bg-danger text-ink"
+            : "border-white/[0.08] bg-white/[0.04] text-danger hover:border-danger/30 hover:bg-danger/15",
         )}
       >
         <Trash2 className="size-3.5" />

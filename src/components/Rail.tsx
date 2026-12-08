@@ -32,16 +32,16 @@ export function RailHeader({
       )}
     >
       <div className="min-w-0">
-        {eyebrow && <div className="eyebrow mb-1.5 text-accent">{eyebrow}</div>}
-        <h2 className="flex items-center gap-2.5 text-[1.15rem] font-extrabold tracking-[-0.02em] sm:text-[1.3rem] lg:text-[1.45rem]">
-          <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-accent" />
+        {eyebrow && <div className="eyebrow mb-1.5 text-fg/45">{eyebrow}</div>}
+        <h2 className="flex items-center text-[1.2rem] font-semibold tracking-[-0.022em] text-fg sm:text-[1.35rem] lg:text-[1.5rem]">
           {onSeeAll ? (
-            <button onClick={onSeeAll} className="group/title flex min-w-0 items-center gap-2 text-left">
+            <button
+              type="button"
+              onClick={onSeeAll}
+              className="group/title flex min-w-0 items-center gap-1.5 text-left transition-colors hover:text-fg/80"
+            >
               <span className="truncate">{title}</span>
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-line-hi bg-surface px-2 py-0.5 text-[10px] font-bold tracking-wider text-muted uppercase transition group-hover/title:border-accent group-hover/title:text-fg">
-                Ver todo
-                <ChevronRight className="size-3.5 transition-transform duration-300 group-hover/title:translate-x-0.5" />
-              </span>
+              <ChevronRight className="size-4 shrink-0 text-dim transition-[transform,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/title:translate-x-0.5 group-hover/title:text-fg" />
             </button>
           ) : (
             <span className="truncate">{title}</span>
@@ -69,29 +69,44 @@ export function Rail({
   aside?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
   const [pages, setPages] = useState({ count: 1, index: 0 });
 
-  const measure = useCallback(() => {
+  const measureNow = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
     const max = el.scrollWidth - el.clientWidth;
-    setEdges({ start: el.scrollLeft < 8, end: el.scrollLeft > max - 8 });
-    const count = Math.max(1, Math.ceil(el.scrollWidth / el.clientWidth));
-    setPages({
-      count,
-      index: Math.min(count - 1, Math.round((el.scrollLeft / Math.max(1, max)) * (count - 1))),
-    });
+    const start = el.scrollLeft < 8;
+    const end = el.scrollLeft > max - 8;
+    setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    const count = Math.max(1, Math.ceil(el.scrollWidth / Math.max(1, el.clientWidth)));
+    const index = Math.min(count - 1, Math.round((el.scrollLeft / Math.max(1, max)) * (count - 1)));
+    setPages((prev) => (prev.count === count && prev.index === index ? prev : { count, index }));
   }, []);
 
+  const scheduleMeasure = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      measureNow();
+    });
+  }, [measureNow]);
+
   useEffect(() => {
-    measure();
+    measureNow();
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(scheduleMeasure);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [measure, children]);
+    return () => {
+      ro.disconnect();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [measureNow, scheduleMeasure, children]);
 
   const page = (dir: 1 | -1) => {
     const el = scroller.current;
@@ -126,10 +141,10 @@ export function Rail({
       <div className="relative">
         <div
           ref={scroller}
-          onScroll={measure}
+          onScroll={scheduleMeasure}
           data-tv-row="rail"
           className={cx(
-            "rail-track no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth sm:gap-3",
+            "rail-track no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth sm:gap-4",
             GUTTER,
             SCROLL_PAD,
           )}
@@ -148,20 +163,22 @@ export function Rail({
 function Arrow({ dir, onClick }: { dir: 1 | -1; onClick: () => void }) {
   return (
     <motion.button
+      type="button"
       tabIndex={-1}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
       onClick={onClick}
       aria-label={dir === 1 ? "Siguiente" : "Anterior"}
       className={cx(
-        "absolute top-[1.2rem] bottom-[1.6rem] z-10 hidden w-14 items-center justify-center text-fg opacity-0 transition-opacity duration-500 group-hover/rail:!opacity-100 md:flex",
+        "absolute top-[0.75rem] bottom-[1.25rem] z-10 hidden w-14 items-center justify-center text-fg opacity-0 transition-opacity duration-200 group-hover/rail:!opacity-100 md:flex",
         dir === 1
-          ? "right-0 bg-gradient-to-l from-ink via-ink/70 to-transparent"
-          : "left-0 bg-gradient-to-r from-ink via-ink/70 to-transparent",
+          ? "right-0 bg-gradient-to-l from-ink via-ink/75 to-transparent"
+          : "left-0 bg-gradient-to-r from-ink via-ink/75 to-transparent",
       )}
     >
-      <span className="flex size-11 items-center justify-center rounded-full bg-white/10 backdrop-blur-xl transition-transform duration-500 ease-[var(--ease-spring)] hover:scale-110 refract">
+      <span className="flex size-10 items-center justify-center material rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:scale-105 active:scale-95">
         {dir === 1 ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
       </span>
     </motion.button>

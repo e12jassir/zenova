@@ -15,19 +15,19 @@ export function Toasts() {
           <motion.div
             key={t.id}
             layout
-            initial={{ opacity: 0, y: 24, scale: 0.92 }}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.95, transition: { duration: 0.2 } }}
-            transition={{ duration: 0.55, ease: [0.32, 0.72, 0, 1] }}
-            className="glass flex items-center gap-3 rounded-full refract py-3 pr-6 pl-4 text-sm font-semibold shadow-2xl shadow-black/60"
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            className="material-thick flex items-center gap-2.5 rounded-full py-2.5 pr-5 pl-3.5 text-[13.5px] font-medium tracking-[-0.01em] text-fg shadow-[0_18px_40px_-16px_rgb(0_0_0/0.9)]"
             role="status"
           >
             {t.tone === "success" ? (
-              <CheckCircle2 className="size-5 text-match" />
+              <CheckCircle2 className="size-[18px] text-match" strokeWidth={2} />
             ) : t.tone === "accent" ? (
-              <Sparkles className="size-5 text-accent" />
+              <Sparkles className="size-[18px] text-fg/80" strokeWidth={1.8} />
             ) : (
-              <span className="size-2 rounded-full bg-accent" />
+              <span className="mx-1 size-1.5 rounded-full bg-fg/70" />
             )}
             {t.message}
           </motion.div>

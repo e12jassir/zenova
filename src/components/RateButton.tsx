@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actions, useProfileData } from "../lib/store";
 import { ui } from "../lib/ui";
 import type { MediaItem, Rating } from "../lib/types";
@@ -30,9 +30,21 @@ function RatingIcon({ rating, className }: { rating?: Rating; className?: string
 export function RateButton({ item, size = "md" }: { item: MediaItem; size?: "sm" | "md" | "lg" }) {
   const rating = useProfileData().ratings[item.id];
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const dim = size === "sm" ? "size-8" : size === "lg" ? "size-12" : "size-10";
   const icon = size === "sm" ? "size-3.5" : "size-[18px]";
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
 
   const choose = (r: Rating) => {
     const removing = rating === r;
@@ -46,6 +58,7 @@ export function RateButton({ item, size = "md" }: { item: MediaItem; size?: "sm"
 
   return (
     <div
+      ref={rootRef}
       className="relative"
       onMouseEnter={() => {
         window.clearTimeout(timer.current);

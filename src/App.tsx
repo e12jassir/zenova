@@ -1,6 +1,7 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
 import { AccountModal } from "./components/AccountModal";
+import { BootSplash } from "./components/BootSplash";
 import { BrandMark, Wordmark } from "./components/Brand";
 import { ConsoleGuide } from "./components/ConsoleGuide";
 import { DetailsModal } from "./components/DetailsModal";
@@ -14,7 +15,9 @@ import { TopBar } from "./components/TopBar";
 import { PinPrompt } from "./components/PinPrompt";
 import { Toasts } from "./components/Toasts";
 import { UniverseBackdrop } from "./components/UniverseBackdrop";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { useDeviceSync } from "./lib/device";
+import { canUseAndroidExoPlayer } from "./lib/android-player";
 import { isNativeApp } from "./lib/api";
 import { hover } from "./lib/hover";
 import { initCloudSync } from "./lib/cloud";
@@ -91,6 +94,99 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (canUseAndroidExoPlayer()) return;
+
+    const countModals = () => {
+      const s = uiStore.get();
+      return [
+        s.details,
+        s.profileEditor,
+        s.pinRequest,
+        s.accountModal,
+        s.guideOpen,
+        s.player,
+      ].filter(Boolean).length;
+    };
+
+    let prevCount = countModals();
+    let pushedCount = 0;
+    let ignorePopCount = 0;
+    let scheduledCleanup = false;
+
+    const syncHistory = () => {
+      const nextCount = countModals();
+      if (nextCount === prevCount) return;
+
+      if (nextCount > prevCount) {
+        const delta = nextCount - prevCount;
+        prevCount = nextCount;
+        for (let i = 0; i < delta; i++) {
+          history.pushState({ zenovaModal: true }, "", window.location.href);
+          pushedCount++;
+        }
+        return;
+      }
+
+      const delta = prevCount - nextCount;
+      prevCount = nextCount;
+
+      if (ignorePopCount > 0) {
+        ignorePopCount = Math.max(0, ignorePopCount - delta);
+        return;
+      }
+
+      if (pushedCount > 0 && !scheduledCleanup) {
+        const hashAtClose = window.location.hash;
+        scheduledCleanup = true;
+        queueMicrotask(() => {
+          scheduledCleanup = false;
+          if (window.location.hash !== hashAtClose) {
+            pushedCount = 0;
+            return;
+          }
+          const toPop = Math.min(pushedCount, Math.max(0, pushedCount - countModals()));
+          if (toPop > 0 && (history.state as { zenovaModal?: boolean } | null)?.zenovaModal) {
+            pushedCount -= toPop;
+            ignorePopCount += toPop;
+            history.go(-toPop);
+          } else {
+            pushedCount = Math.min(pushedCount, countModals());
+          }
+        });
+      }
+    };
+
+    const onPopState = () => {
+      if (ignorePopCount > 0) {
+        ignorePopCount--;
+        return;
+      }
+      const s = uiStore.get();
+      const openCount = countModals();
+      if (openCount === 0) {
+        pushedCount = 0;
+        return;
+      }
+      if (pushedCount > 0) pushedCount--;
+      ignorePopCount++;
+      if (s.player) ui.closePlayer();
+      else if (s.pinRequest) ui.resolvePin(false);
+      else if (s.guideOpen) ui.closeGuide();
+      else if (s.accountModal) ui.closeAccountModal();
+      else if (s.profileEditor) ui.closeProfileEditor();
+      else if (s.details) ui.closeDetails();
+      else ignorePopCount--;
+    };
+
+    const unsub = uiStore.subscribe(syncHistory);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      unsub();
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, []);
+
+  useEffect(() => {
     hover.close();
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, [pageKey, profile?.id]);
@@ -124,42 +220,34 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={settings.reduceMotion || tvMode ? "always" : "user"}>
+      <BootSplash reduceMotion={settings.reduceMotion} />
       {!profile && <ProfileGate />}
 
       {profile && (
-        <div key={profile.id} className="relative min-h-screen bg-ink">
+        <div
+          key={profile.id}
+          className="relative min-h-screen bg-ink"
+        >
           <UniverseBackdrop
             bannerUrl={route.name === "brand" ? undefined : atmosphere.bannerUrl}
             motif={route.name === "brand" ? "default" : atmosphere.motif}
           />
-          {/* Atmosphere dissolve when the palette changes (universe, theme or platform hub). */}
+          {/* Fast 120fps GPU radial theme transition wave when switching profiles or themes */}
           {!tvMode && (
-            <motion.div
-              key={paletteKey}
-              initial={{ opacity: 0.7 }}
-              animate={{ opacity: 0 }}
-              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-none fixed inset-0 z-[45] bg-ink"
+            <div
+              key={`${profile.id}-${paletteKey}`}
+              className="theme-wash pointer-events-none fixed inset-0 z-[55] will-change-[transform,opacity]"
+              style={{
+                background: `radial-gradient(circle at 50% 42%, ${atmosphere.palette.accent}45 0%, ${atmosphere.palette.ink}e6 58%, ${atmosphere.palette.ink} 100%)`,
+              }}
             />
           )}
           <MobileNav />
           <TopBar />
           <main className="relative z-[1] overflow-x-clip">
-            {tvMode ? (
-              <div key={pageKey}>{renderPage(route)}</div>
-            ) : (
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={pageKey}
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
-                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  {renderPage(route)}
-                </motion.div>
-              </AnimatePresence>
-            )}
+            <div key={pageKey} className={tvMode ? undefined : "page-enter"}>
+              {renderPage(route)}
+            </div>
             {!tvMode && !isNativeApp() && (
               <footer
                 className={`hidden border-t border-line py-10 text-sm text-dim md:block ${GUTTER}`}
@@ -207,6 +295,7 @@ export default function App() {
       <PinPrompt />
       <ConsoleGuide />
       <AccountModal />
+      <UpdateBanner />
       <Toasts />
     </MotionConfig>
   );

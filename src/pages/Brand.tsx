@@ -94,7 +94,7 @@ export function Brand({ platform }: { platform: PlatformId }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.9, ease: EASE_GLIDE }}
           className={cx(
-            "absolute inset-x-0 top-24 flex items-start justify-between md:top-20",
+            "pointer-events-none absolute inset-x-0 top-16 flex items-start justify-between sm:top-24",
             GUTTER,
           )}
         >
@@ -106,7 +106,7 @@ export function Brand({ platform }: { platform: PlatformId }) {
           </div>
           <button
             onClick={() => navigate({ name: "home" })}
-            className="flex h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold backdrop-blur-xl refract"
+            className="pointer-events-auto flex h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold backdrop-blur-xl refract"
           >
             <ArrowLeft className="size-4" />
             Todas las plataformas
@@ -115,7 +115,7 @@ export function Brand({ platform }: { platform: PlatformId }) {
       </div>
 
       <DedupeScope key={platform}>
-        <div className="relative z-10 -mt-14 space-y-9 sm:-mt-20 sm:space-y-11">
+        <div className="relative z-10 mt-4 space-y-9 sm:mt-6 sm:space-y-11">
           <Top10Module key={platform} fixedPlatform={platform} kids={kids} />
           <SourceRail
             order={1}

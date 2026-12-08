@@ -12,7 +12,7 @@ import {
 } from '@vidstack/react';
 import { defaultLayoutIcons, DefaultVideoLayout } from '@vidstack/react/player/layouts/default';
 import Hls from 'hls.js';
-import { ArrowLeft, Film, Layers, ListVideo, RefreshCw, SkipForward, Sparkles } from 'lucide-react';
+import { ArrowLeft, Film, Layers, ListVideo, Play, RefreshCw, SkipForward, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ResolvedStreamSubtitle } from '../lib/native-stream';
 
@@ -51,6 +51,14 @@ export interface NativePlayerProps {
   onSwitchToTrailer?: () => void;
   /** Callback para avanzar al siguiente episodio */
   onNextEpisode?: () => void;
+  /** Reproducir siguiente episodio automáticamente al finalizar */
+  autoplayNext?: boolean;
+  /** Idioma preferido para seleccionar pista de subtítulos por defecto */
+  preferredSubtitle?: 'off' | 'es' | 'en';
+  /** Etiqueta descriptiva del siguiente episodio para la cuenta regresiva */
+  nextEpisodeLabel?: string;
+  /** Callback cuando el episodio/título termina de reproducirse */
+  onEpisodeCompleted?: () => void;
   /** Callback cuando el stream falla al cargar o reproducir */
   onPlaybackError?: () => void;
   /** Callback para cerrar el reproductor */
@@ -78,6 +86,10 @@ export function NativePlayer({
   onOpenEpisodes,
   onSwitchToTrailer,
   onNextEpisode,
+  autoplayNext,
+  preferredSubtitle,
+  nextEpisodeLabel,
+  onEpisodeCompleted,
   onPlaybackError,
   onClose,
 }: NativePlayerProps) {
@@ -86,6 +98,7 @@ export function NativePlayer({
   const headerRef = useRef<HTMLDivElement>(null);
 
   const [userActive, setUserActive] = useState(true);
+  const [nextCountdown, setNextCountdown] = useState<number | null>(null);
   const idleTimer = useRef<number | undefined>(undefined);
 
   const appliedInitialSeekRef = useRef(false);
@@ -103,7 +116,37 @@ export function NativePlayer({
 
   useEffect(() => {
     appliedInitialSeekRef.current = false;
+    setNextCountdown(null);
   }, [streamUrl, initialTime]);
+
+  useEffect(() => {
+    if (nextCountdown === null) return;
+    if (nextCountdown <= 0) {
+      setNextCountdown(null);
+      onNextEpisode?.();
+      return;
+    }
+    const t = window.setTimeout(
+      () => setNextCountdown((c) => (c === null ? null : c - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(t);
+  }, [nextCountdown, onNextEpisode]);
+
+  const preferredTrackIndex = useMemo(() => {
+    if (!subtitles?.length || !preferredSubtitle || preferredSubtitle === 'off') {
+      return -1;
+    }
+    if (subtitles.some((s) => s.default)) {
+      return -1;
+    }
+    const langPattern = preferredSubtitle === 'es' ? /^(es|spa|lat|es-)/i : /^(en|eng|en-)/i;
+    const labelPattern =
+      preferredSubtitle === 'es' ? /español|spanish|latino/i : /english|inglés/i;
+    return subtitles.findIndex(
+      (s) => langPattern.test(s.lang.trim()) || labelPattern.test(s.label),
+    );
+  }, [subtitles, preferredSubtitle]);
 
   const tryInitialSeek = useCallback(() => {
     if (appliedInitialSeekRef.current) return;
@@ -188,7 +231,7 @@ export function NativePlayer({
       showChrome();
 
       // Si hay un cajón lateral (episodios / fuentes) abierto, dejamos que gestione su navegación y cierre
-      if (document.querySelector('[role="dialog"]')) {
+      if (document.querySelector('[data-player-drawer="true"]')) {
         return;
       }
 
@@ -348,10 +391,15 @@ export function NativePlayer({
         }}
         onEnded={() => {
           const player = playerRef.current;
-          if (!player) return;
-          const d = player.duration;
-          if (d > 0) {
-            reportProgress(d, d, true);
+          if (player) {
+            const d = player.duration;
+            if (d > 0) {
+              reportProgress(d, d, true);
+            }
+          }
+          onEpisodeCompleted?.();
+          if (autoplayNext && onNextEpisode) {
+            setNextCountdown(6);
           }
         }}
         className="size-full aspect-auto bg-black"
@@ -364,7 +412,7 @@ export function NativePlayer({
               kind="subtitles"
               label={sub.label}
               lang={sub.lang}
-              default={sub.default}
+              default={Boolean(sub.default) || index === preferredTrackIndex}
               type={sub.url.toLowerCase().split('?')[0].endsWith('.srt') ? 'srt' : 'vtt'}
             />
           ))}
@@ -376,7 +424,7 @@ export function NativePlayer({
         {/* Top Bar Cinematográfico estilo Zenova (vidrio esmerilado, desenfoque y minimalismo) */}
         <div
           ref={headerRef}
-          className={`absolute inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-4 bg-gradient-to-b from-black/95 via-black/60 to-transparent px-4 pt-4 pb-12 sm:px-8 sm:pt-6 transition-all duration-300 ease-out ${
+          className={`absolute inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-4 bg-gradient-to-b from-black/95 via-black/60 to-transparent px-4 pt-[max(1rem,var(--safe-top))] pb-12 sm:px-8 sm:pt-[max(1.5rem,var(--safe-top))] transition-all duration-300 ease-out ${
             isVisible
               ? 'opacity-100 translate-y-0 pointer-events-auto'
               : 'opacity-0 -translate-y-2 pointer-events-none'
@@ -388,22 +436,22 @@ export function NativePlayer({
               type="button"
               onClick={handleClose}
               aria-label="Volver"
-              className="flex size-11 sm:size-12 shrink-0 items-center justify-center rounded-full bg-white/10 backdrop-blur-xl border border-white/10 text-white shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+              className="flex size-11 sm:size-12 shrink-0 items-center justify-center rounded-full bg-white/10 backdrop-blur-xl border border-white/10 text-white shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
             >
               <ArrowLeft className="size-5 sm:size-6" />
             </button>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-base font-bold text-white sm:text-xl drop-shadow-md">
+                <h2 className="truncate text-base font-semibold text-white sm:text-xl drop-shadow-md">
                   {title}
                 </h2>
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent/20 px-2.5 py-0.5 text-[11px] font-bold text-accent ring-1 ring-accent/40 backdrop-blur-md">
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-fg/70 ring-1 ring-white/25 backdrop-blur-md">
                   <Sparkles className="size-3" />
                   {providerLabel ?? (kind === 'mp4' ? 'Directo · MP4' : 'Directo · HLS')}
                 </span>
                 {qualityBadge && (
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur-md">
                     {qualityBadge}
                   </span>
                 )}
@@ -424,12 +472,12 @@ export function NativePlayer({
                 onClick={onOpenSources}
                 aria-label="Fuentes disponibles"
                 title="Fuentes disponibles (A)"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
               >
-                <Layers className="size-4 text-accent" />
+                <Layers className="size-4 text-fg/70" />
                 <span>Fuentes</span>
                 {count > 0 && (
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-accent/25 px-1.5 py-0.5 text-[10px] font-extrabold text-accent">
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-fg/70">
                     {count}
                   </span>
                 )}
@@ -442,9 +490,9 @@ export function NativePlayer({
                 onClick={onNextSource}
                 aria-label="Cambiar fuente (S)"
                 title="Cambiar fuente (S)"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
               >
-                <RefreshCw className="size-4 text-accent" />
+                <RefreshCw className="size-4 text-fg/70" />
                 <span className="hidden sm:inline">Sig. fuente</span>
               </button>
             )}
@@ -455,7 +503,7 @@ export function NativePlayer({
                 onClick={onOpenEpisodes}
                 aria-label="Episodios"
                 title="Episodios (E)"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
               >
                 <ListVideo className="size-4" />
                 <span className="hidden sm:inline">Episodios</span>
@@ -468,7 +516,7 @@ export function NativePlayer({
                 onClick={onSwitchToTrailer}
                 aria-label="Ver tráiler"
                 title="Ver tráiler"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white/95 backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
               >
                 <Film className="size-4" />
                 <span className="hidden sm:inline">Tráiler</span>
@@ -480,7 +528,7 @@ export function NativePlayer({
                 type="button"
                 onClick={onNextEpisode}
                 aria-label="Siguiente episodio"
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent refract cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xl border border-white/10 shadow-xl transition-all duration-200 hover:scale-105 hover:bg-white/20 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/25 refract cursor-pointer"
               >
                 <span>Siguiente</span>
                 <SkipForward className="size-4" />
@@ -489,6 +537,41 @@ export function NativePlayer({
           </div>
         </div>
       </MediaPlayer>
+
+      {nextCountdown !== null && onNextEpisode && (
+        <div className="absolute inset-0 z-40 grid place-items-center bg-black/75 px-6 backdrop-blur-sm">
+          <div className="glass max-w-md rounded-[24px] border border-line p-7 text-center shadow-2xl refract">
+            {nextEpisodeLabel && (
+              <p className="mb-1 text-xs font-semibold tracking-wider text-fg/70 uppercase">
+                {nextEpisodeLabel}
+              </p>
+            )}
+            <p className="mb-6 text-xl font-semibold text-fg sm:text-2xl">
+              Siguiente episodio en {nextCountdown} s
+            </p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setNextCountdown(null);
+                  onNextEpisode();
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-6 py-3 text-sm font-semibold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
+              >
+                <Play className="size-4 fill-ink" />
+                Reproducir ahora
+              </button>
+              <button
+                type="button"
+                onClick={() => setNextCountdown(null)}
+                className="rounded-full bg-white/15 px-6 py-3 text-sm font-semibold text-fg transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white/25"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

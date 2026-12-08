@@ -1,9 +1,20 @@
 import { motion } from "motion/react";
-import { ChevronDown, HardDrive, Loader2, Plus, Puzzle, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  HardDrive,
+  Loader2,
+  Plus,
+  Puzzle,
+  Sparkles,
+  Trash2,
+  Zap,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
   fetchAddonManifest,
   normalizeEngineUrl,
+  normalizeManifestUrl,
   testLocalEngine,
 } from "../core/addons/stremio.client";
 import { canUseAndroidExoPlayer } from "../lib/android-player";
@@ -21,6 +32,53 @@ interface AddonsSettingsProps {
   settings: ProfileSettings;
   onUpdate: (patch: Partial<ProfileSettings>) => void;
   showDesktopEngine?: boolean;
+}
+
+interface RecommendedAddonPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly badge: string;
+  readonly manifestUrl: string;
+  readonly host: string;
+}
+
+const RECOMMENDED_ADDONS: readonly RecommendedAddonPreset[] = [
+  {
+    id: "com.stremio.torrentio.addon",
+    label: "Torrentio",
+    badge: "Latino + Español",
+    manifestUrl: "https://torrentio.strem.fun/language=latino,spanish/manifest.json",
+    host: "torrentio.strem.fun",
+  },
+  {
+    id: "com.torrentsdb.addon",
+    label: "TorrentsDB",
+    badge: "Respaldo P2P",
+    manifestUrl: "https://torrentsdb.com/language=latino,spanish/manifest.json",
+    host: "torrentsdb.com",
+  },
+  {
+    id: "stremio.addons.mediafusion|elfhosted",
+    label: "MediaFusion",
+    badge: "Multi-fuente",
+    manifestUrl: "https://mediafusion.elfhosted.com/manifest.json",
+    host: "mediafusion.elfhosted.com",
+  },
+  {
+    id: "comet.elfhosted.com",
+    label: "Comet",
+    badge: "Rápido · Debrid",
+    manifestUrl: "https://comet.elfhosted.com/manifest.json",
+    host: "comet.elfhosted.com",
+  },
+] as const;
+
+function urlHost(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
 }
 
 const ENGINE_DEFAULTS: Record<Exclude<LocalEngineKind, "none">, string> = {
@@ -46,13 +104,19 @@ export function AddonsSettings({
   const [showAddInput, setShowAddInput] = useState(false);
   const [addonUrl, setAddonUrl] = useState("");
   const [addingAddon, setAddingAddon] = useState(false);
+  const [installingPresetId, setInstallingPresetId] = useState<string | null>(null);
   const [addonError, setAddonError] = useState<string | null>(null);
+  const [debridHelpOpen, setDebridHelpOpen] = useState(false);
+  const addonInputRef = useRef<HTMLInputElement>(null);
 
   const [pcAdvancedOpen, setPcAdvancedOpen] = useState(false);
   const [engineUrl, setEngineUrl] = useState(engine.url);
   const [testingEngine, setTestingEngine] = useState(false);
   const [engineStatus, setEngineStatus] = useState<{ ok: boolean; detail: string } | null>(null);
   const [proxyUrl, setProxyUrl] = useState(settings.streamProxyUrl ?? "");
+
+  const effectiveAddons =
+    addons.length === 0 && defaultAddons.length > 0 ? defaultAddons : addons;
 
   useEffect(() => {
     setEngineUrl(engine.url);
@@ -61,6 +125,24 @@ export function AddonsSettings({
   useEffect(() => {
     setProxyUrl(settings.streamProxyUrl ?? "");
   }, [settings.streamProxyUrl]);
+
+  const isPresetInstalled = (preset: RecommendedAddonPreset): boolean => {
+    const presetNormalized = normalizeManifestUrl(preset.manifestUrl);
+    return effectiveAddons.some((addon) => {
+      if (addon.id === preset.id) return true;
+      if (normalizeManifestUrl(addon.manifestUrl) === presetNormalized) return true;
+      return addon.id.startsWith("default-addon-") && urlHost(addon.manifestUrl) === preset.host;
+    });
+  };
+
+  const handleFocusAddonInput = () => {
+    setShowAddInput(true);
+    setAddonError(null);
+    window.requestAnimationFrame(() => {
+      addonInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      addonInputRef.current?.focus();
+    });
+  };
 
   const handleAddAddon = async () => {
     const raw = addonUrl.trim();
@@ -73,17 +155,36 @@ export function AddonsSettings({
     setAddonError(null);
     try {
       const manifest = await fetchAddonManifest(raw);
-      const duplicate = addons.some(
-        (a) => a.id === manifest.id || a.manifestUrl === manifest.manifestUrl,
+      const baseAddons = effectiveAddons;
+      const normalizedNew = normalizeManifestUrl(manifest.manifestUrl);
+      const exactDuplicate = baseAddons.some(
+        (a) => normalizeManifestUrl(a.manifestUrl) === normalizedNew,
       );
-      if (duplicate) {
+      if (exactDuplicate) {
         const msg = `El addon "${manifest.name}" ya está instalado.`;
         setAddonError(msg);
         ui.toast(msg);
         return;
       }
 
-      onUpdate({ addons: [...addons, manifest] });
+      const newHost = urlHost(manifest.manifestUrl);
+      const existingMatchIndex = baseAddons.findIndex(
+        (a) =>
+          a.id === manifest.id ||
+          (a.id.startsWith("default-addon-") && newHost !== "" && urlHost(a.manifestUrl) === newHost),
+      );
+
+      if (existingMatchIndex >= 0) {
+        const updated = baseAddons.map((a, idx) => (idx === existingMatchIndex ? manifest : a));
+        onUpdate({ addons: updated });
+        clearNativeStreamCache();
+        setAddonUrl("");
+        setShowAddInput(false);
+        ui.toast(`Configuración de "${manifest.name}" actualizada`, "success");
+        return;
+      }
+
+      onUpdate({ addons: [...baseAddons, manifest] });
       clearNativeStreamCache();
       setAddonUrl("");
       setShowAddInput(false);
@@ -95,6 +196,39 @@ export function AddonsSettings({
       ui.toast("No se pudo agregar el addon");
     } finally {
       setAddingAddon(false);
+    }
+  };
+
+  const handleQuickInstallPreset = async (preset: RecommendedAddonPreset) => {
+    if (installingPresetId !== null || addingAddon || isPresetInstalled(preset)) return;
+
+    setInstallingPresetId(preset.id);
+    setAddonError(null);
+    try {
+      const manifest = await fetchAddonManifest(preset.manifestUrl);
+      const baseAddons = effectiveAddons;
+      const duplicate = baseAddons.some(
+        (a) =>
+          a.id === manifest.id ||
+          normalizeManifestUrl(a.manifestUrl) === normalizeManifestUrl(manifest.manifestUrl),
+      );
+      if (duplicate) {
+        ui.toast(`"${manifest.name}" ya está instalado.`);
+        return;
+      }
+
+      onUpdate({ addons: [...baseAddons, manifest] });
+      clearNativeStreamCache();
+      ui.toast(`Fuente "${preset.label}" instalada`, "success");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : `No se pudo instalar "${preset.label}" en este momento.`;
+      setAddonError(msg);
+      ui.toast(`No se pudo instalar "${preset.label}"`);
+    } finally {
+      setInstallingPresetId(null);
     }
   };
 
@@ -191,9 +325,9 @@ export function AddonsSettings({
           <button
             type="button"
             onClick={() => setShowAddInput((v) => !v)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3 py-1 text-xs font-semibold text-fg transition hover:bg-white/[0.12]"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-3 py-1 text-[13px] font-medium text-fg transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.12] active:scale-[0.97]"
           >
-            <Plus className="size-3.5 text-accent" />
+            <Plus className="size-3.5 text-fg/70" />
             <span>Agregar fuente</span>
           </button>
         }
@@ -211,6 +345,7 @@ export function AddonsSettings({
           <div className="space-y-3 px-5 py-4">
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
+                ref={addonInputRef}
                 type="text"
                 inputMode="url"
                 autoComplete="off"
@@ -228,13 +363,13 @@ export function AddonsSettings({
                 }}
                 placeholder="https://.../manifest.json o stremio://..."
                 aria-label="URL de manifest.json del addon"
-                className="w-full rounded-full border border-white/12 bg-black/35 px-4 py-2 text-sm text-fg placeholder:text-dim outline-none transition focus:border-accent disabled:opacity-50"
+                className="w-full rounded-full border border-white/12 bg-black/35 px-4 py-2 text-sm text-fg placeholder:text-dim outline-none transition-colors duration-150 focus:border-white/35 disabled:opacity-50"
               />
               <button
                 type="button"
                 disabled={addingAddon}
                 onClick={() => void handleAddAddon()}
-                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-fg px-5 py-2 text-xs font-bold text-ink transition hover:bg-white disabled:opacity-50"
+                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-fg px-5 py-2 text-[13px] font-medium text-ink transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97] disabled:opacity-50"
               >
                 {addingAddon ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -280,8 +415,8 @@ export function AddonsSettings({
             </div>
           ) : (
             <div className="px-5 py-4 text-xs leading-relaxed text-muted">
-              Usa el botón «Agregar fuente» si deseas conectar un catálogo o addon compatible con
-              Stremio.
+              Usa el botón «Agregar fuente» o elige una fuente recomendada abajo para comenzar a
+              reproducir.
             </div>
           )
         ) : (
@@ -314,9 +449,9 @@ export function AddonsSettings({
                     aria-pressed={addon.enabled}
                     onClick={() => handleToggleAddon(addon.id)}
                     className={cx(
-                      "min-h-8 rounded-full px-3 py-1 text-xs font-semibold transition",
+                      "min-h-8 rounded-full px-3 py-1 text-[13px] font-medium transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]",
                       addon.enabled
-                        ? "bg-accent/20 text-accent"
+                        ? "bg-white/[0.08] text-fg/70"
                         : "bg-white/[0.06] text-muted hover:text-fg",
                     )}
                   >
@@ -326,7 +461,7 @@ export function AddonsSettings({
                     type="button"
                     onClick={() => handleRemoveAddon(addon)}
                     aria-label={`Eliminar ${addon.name}`}
-                    className="flex size-8 items-center justify-center rounded-full bg-white/[0.05] text-danger transition hover:bg-danger/15"
+                    className="flex size-8 items-center justify-center rounded-full bg-white/[0.05] text-danger transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-danger/15 active:scale-[0.97]"
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -335,6 +470,119 @@ export function AddonsSettings({
             ))}
           </div>
         )}
+
+        {/* Recommended multi-addon presets & Debrid HTTP Direct helper */}
+        <div className="space-y-3.5 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-3.5 text-fg/70" />
+              <h3 className="text-xs font-semibold tracking-wide text-fg/90">
+                Fuentes recomendadas y modo instantáneo
+              </h3>
+            </div>
+            <span className="text-[11px] text-dim">Respaldo multi-fuente en un toque</span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {RECOMMENDED_ADDONS.map((preset) => {
+              const installed = isPresetInstalled(preset);
+              const installing = installingPresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={
+                    installed || installing || addingAddon || installingPresetId !== null
+                  }
+                  onClick={() => void handleQuickInstallPreset(preset)}
+                  className={cx(
+                    "group flex min-h-12 items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-[transform,background-color,border-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                    installed
+                      ? "cursor-default border-match/20 bg-match/[0.06]"
+                      : "border-white/[0.07] bg-white/[0.025] hover:border-white/15 hover:bg-white/[0.055] active:scale-[0.97] disabled:opacity-50",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-fg">{preset.label}</div>
+                    <div className="truncate text-[11px] text-muted">{preset.badge}</div>
+                  </div>
+
+                  {installed ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-match/15 px-2.5 py-1 text-[10.5px] font-semibold text-match">
+                      <Check className="size-3" />
+                      Instalado
+                    </span>
+                  ) : installing ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.08] px-2.5 py-1 text-[10.5px] font-semibold text-fg">
+                      <Loader2 className="size-3 animate-spin" />
+                      Agregando
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-2.5 py-1 text-[10.5px] font-semibold text-fg/90 transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:bg-white/[0.12] group-hover:text-fg">
+                      <Plus className="size-3" />
+                      Agregar
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {addonError && !showAddInput && (
+            <div className="rounded-xl border border-danger/35 bg-danger/15 px-3.5 py-2 text-xs font-medium text-danger">
+              {addonError}
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025]">
+            <button
+              type="button"
+              aria-expanded={debridHelpOpen}
+              onClick={() => setDebridHelpOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/[0.03] active:scale-[0.99]"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-fg/70">
+                  <Zap className="size-3.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-semibold text-fg">
+                    Modo instantáneo · HTTP Directo (Debrid)
+                  </span>
+                  <span className="block truncate text-[11px] text-muted">
+                    Reproducción en 1 segundo en cualquier Wi-Fi o hotspot
+                  </span>
+                </span>
+              </span>
+              <ChevronDown
+                className={cx(
+                  "size-4 shrink-0 text-muted transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                  debridHelpOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            {debridHelpOpen && (
+              <div className="space-y-3 border-t border-white/[0.06] px-3.5 py-3">
+                <p className="text-xs leading-relaxed text-muted">
+                  Pega una URL de Torrentio o Comet configurada con{" "}
+                  <span className="font-medium text-fg">Real-Debrid</span> o{" "}
+                  <span className="font-medium text-fg">TorBox</span> para reproducir por HTTP
+                  directo en 1 segundo en cualquier red Wi-Fi o hotspot, incluso si el tráfico P2P
+                  está bloqueado.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleFocusAddonInput}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-fg px-3.5 py-1.5 text-[13px] font-medium text-ink transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white active:scale-[0.97]"
+                >
+                  <Zap className="size-3.5" />
+                  Pegar URL con Debrid
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Desktop-only advanced local engine & proxy (NEVER shown on Android or mobile) */}
         {showDesktopEngine && !isAndroid && (
@@ -370,7 +618,7 @@ export function AddonsSettings({
                         type="button"
                         onClick={() => handleEngineKindChange(o.id)}
                         className={cx(
-                          "rounded-full px-3 py-1 text-xs font-semibold transition",
+                          "rounded-full px-3 py-1 text-[13px] font-medium transition",
                           engine.kind === o.id ? "bg-fg text-ink" : "text-muted hover:text-fg",
                         )}
                       >
@@ -392,13 +640,13 @@ export function AddonsSettings({
                         if (engineStatus) setEngineStatus(null);
                       }}
                       placeholder={ENGINE_DEFAULTS[engine.kind]}
-                      className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-accent"
+                      className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-white/35"
                     />
                     <button
                       type="button"
                       disabled={testingEngine}
                       onClick={() => void handleTestEngine()}
-                      className="rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold"
+                      className="rounded-full bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] px-3.5 py-2 text-[13px] font-medium"
                     >
                       Probar
                     </button>
@@ -406,7 +654,7 @@ export function AddonsSettings({
                       type="button"
                       disabled={testingEngine}
                       onClick={handleSaveEngine}
-                      className="rounded-full bg-fg px-4 py-2 text-xs font-bold text-ink"
+                      className="rounded-full bg-fg px-4 py-2 text-[13px] font-medium text-ink"
                     >
                       Guardar
                     </button>
@@ -431,12 +679,12 @@ export function AddonsSettings({
                     value={proxyUrl}
                     onChange={(e) => setProxyUrl(e.target.value)}
                     placeholder="Proxy HLS opcional (https://...)"
-                    className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-accent"
+                    className="min-w-[220px] flex-1 rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs text-fg outline-none focus:border-white/35"
                   />
                   <button
                     type="button"
                     onClick={handleSaveProxy}
-                    className="rounded-full bg-fg px-4 py-2 text-xs font-bold text-ink"
+                    className="rounded-full bg-fg px-4 py-2 text-[13px] font-medium text-ink"
                   >
                     Guardar proxy
                   </button>
@@ -493,7 +741,7 @@ function SectionCard({
       viewport={{ once: true }}
       transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
       className={cx(
-        "overflow-hidden rounded-3xl border border-white/[0.07] bg-white/[0.03]",
+        "overflow-hidden rounded-[24px] border border-white/[0.07] bg-white/[0.03]",
         className,
       )}
     >

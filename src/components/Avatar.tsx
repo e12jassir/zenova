@@ -2,16 +2,30 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { cx } from "../lib/format";
 import { getUniverse } from "../lib/universes";
 
+export type AvatarCategory = "clasicos" | "gaming" | "anime" | "fantasia" | "cine";
+
 /** Original illustrated avatar characters. Each is drawn on a 100×100 stage. */
-interface AvatarArt {
+export interface AvatarArt {
+  id: string;
   name: string;
+  category: AvatarCategory;
   bg: [string, string];
   draw: (id: string) => ReactNode;
 }
 
-const ART: AvatarArt[] = [
+export const AVATAR_GROUPS: Array<{ id: AvatarCategory; label: string }> = [
+  { id: "clasicos", label: "Clásicos y Mascotas" },
+  { id: "gaming", label: "Gaming y Consola" },
+  { id: "anime", label: "Anime y Acción" },
+  { id: "fantasia", label: "Criaturas y Fantasía" },
+  { id: "cine", label: "Cine, Héroes y Sci-Fi" },
+];
+
+export const ART: AvatarArt[] = [
   {
+    id: "art-astronauta",
     name: "Astronauta",
+    category: "cine",
     bg: ["#1e3a8a", "#0b1026"],
     draw: (id) => (
       <>
@@ -36,7 +50,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-robot",
     name: "Robot",
+    category: "cine",
     bg: ["#0f766e", "#042f2e"],
     draw: () => (
       <>
@@ -54,7 +70,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-zorro",
     name: "Zorro",
+    category: "clasicos",
     bg: ["#f97316", "#7c2d12"],
     draw: () => (
       <>
@@ -75,7 +93,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-gato",
     name: "Gato",
+    category: "clasicos",
     bg: ["#a78bfa", "#3b0764"],
     draw: () => (
       <>
@@ -94,7 +114,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-panda",
     name: "Panda",
+    category: "clasicos",
     bg: ["#4ade80", "#14532d"],
     draw: () => (
       <>
@@ -117,7 +139,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-fantasma",
     name: "Fantasma",
+    category: "fantasia",
     bg: ["#6366f1", "#1e1b4b"],
     draw: () => (
       <>
@@ -131,7 +155,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-alien",
     name: "Alien",
+    category: "fantasia",
     bg: ["#22d3ee", "#083344"],
     draw: () => (
       <>
@@ -174,7 +200,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-buho",
     name: "Búho",
+    category: "clasicos",
     bg: ["#d6a36b", "#3b2412"],
     draw: () => (
       <>
@@ -192,7 +220,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-oso",
     name: "Oso",
+    category: "clasicos",
     bg: ["#fb7185", "#4c0519"],
     draw: () => (
       <>
@@ -216,7 +246,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-ninja",
     name: "Ninja",
+    category: "anime",
     bg: ["#f43f5e", "#1c0508"],
     draw: () => (
       <>
@@ -235,7 +267,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-monstruo",
     name: "Monstruo",
+    category: "fantasia",
     bg: ["#facc15", "#713f12"],
     draw: () => (
       <>
@@ -249,7 +283,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-clasico",
     name: "Clásico",
+    category: "clasicos",
     bg: ["#f0a640", "#c2410c"],
     draw: () => (
       <g fill="#1a0f02">
@@ -266,7 +302,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-piloto-orbital",
     name: "Piloto Orbital",
+    category: "gaming",
     bg: ["#0e7490", "#082032"],
     draw: () => (
       <>
@@ -278,7 +316,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-shinobi-carmesi",
     name: "Shinobi Carmesí",
+    category: "anime",
     bg: ["#b91c1c", "#180608"],
     draw: () => (
       <>
@@ -291,7 +331,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-centinela",
     name: "Centinela",
+    category: "cine",
     bg: ["#15803d", "#052e16"],
     draw: () => (
       <>
@@ -304,7 +346,9 @@ const ART: AvatarArt[] = [
     ),
   },
   {
+    id: "art-prisma-z",
     name: "Prisma Z",
+    category: "gaming",
     bg: ["#29221d", "#090807"],
     draw: () => (
       <>
@@ -314,14 +358,520 @@ const ART: AvatarArt[] = [
       </>
     ),
   },
+
+  /* ===================== 24 NUEVOS MUÑEQUITOS ===================== */
+
+  // --- Clásicos y Mascotas ---
+  {
+    id: "art-shiba",
+    name: "Cachorro Shiba",
+    category: "clasicos",
+    bg: ["#f59e0b", "#78350f"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}fur`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#fbbf24" />
+            <stop offset="1" stopColor="#d97706" />
+          </linearGradient>
+        </defs>
+        <path d="M20 20l16 18-16 12zM80 20L64 38l16 12z" fill="#d97706" />
+        <path d="M24 26l9 10-9 7zM76 26l-9 10 9 7z" fill="#fef3c7" />
+        <ellipse cx="50" cy="58" rx="31" ry="27" fill={`url(#${id}fur)`} />
+        <path d="M24 61c6-6 16-3 26 2 10-5 20-8 26-2-2 15-13 24-26 24S26 76 24 61z" fill="#fffbeb" />
+        <circle cx="38" cy="48" r="2.8" fill="#fef3c7" />
+        <circle cx="62" cy="48" r="2.8" fill="#fef3c7" />
+        <circle cx="38" cy="55" r="3.8" fill="#1c1917" />
+        <circle cx="62" cy="55" r="3.8" fill="#1c1917" />
+        <circle cx="39" cy="53.5" r="1.3" fill="#fff" />
+        <circle cx="63" cy="53.5" r="1.3" fill="#fff" />
+        <ellipse cx="50" cy="64" rx="4.5" ry="3.2" fill="#1c1917" />
+        <path d="M44 71c3 3 9 3 12 0" stroke="#1c1917" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+        <rect x="33" y="83" width="34" height="6" rx="3" fill="#ef4444" />
+        <circle cx="50" cy="87" r="3.5" fill="#fde047" />
+      </>
+    ),
+  },
+  {
+    id: "art-conejo-cyber",
+    name: "Conejo Cyber",
+    category: "clasicos",
+    bg: ["#ec4899", "#3b0764"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}visor`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#22d3ee" />
+            <stop offset="1" stopColor="#f472b6" />
+          </linearGradient>
+        </defs>
+        <rect x="28" y="10" width="13" height="32" rx="6.5" fill="#f8fafc" />
+        <rect x="59" y="10" width="13" height="32" rx="6.5" fill="#f8fafc" />
+        <rect x="32" y="15" width="5" height="20" rx="2.5" fill="#f472b6" />
+        <rect x="63" y="15" width="5" height="20" rx="2.5" fill="#22d3ee" />
+        <ellipse cx="50" cy="62" rx="28" ry="25" fill="#f8fafc" />
+        <rect x="25" y="49" width="50" height="17" rx="8.5" fill="#0f172a" />
+        <rect x="30" y="53" width="40" height="9" rx="4.5" fill={`url(#${id}visor)`} />
+        <path d="M47 71h6l-3 3z" fill="#ec4899" />
+        <path d="M45 77c2.5 2 7.5 2 10 0" stroke="#334155" strokeWidth="2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-dragon-chibi",
+    name: "Dragón Chibi",
+    category: "clasicos",
+    bg: ["#10b981", "#064e3b"],
+    draw: () => (
+      <>
+        <path d="M26 24l10 12-12 4zM74 24L64 36l12 4z" fill="#fbbf24" />
+        <path d="M20 56c-5 0-8-4-7-9 4 0 8 2 10 6zM80 56c5 0 8-4 7-9-4 0-8 2-10 6z" fill="#34d399" />
+        <ellipse cx="50" cy="59" rx="29" ry="27" fill="#059669" />
+        <ellipse cx="50" cy="70" rx="18" ry="15" fill="#a7f3d0" />
+        <ellipse cx="38" cy="52" rx="5.5" ry="7" fill="#fef08a" />
+        <ellipse cx="62" cy="52" rx="5.5" ry="7" fill="#fef08a" />
+        <ellipse cx="38" cy="53" rx="2.2" ry="5" fill="#064e3b" />
+        <ellipse cx="62" cy="53" rx="2.2" ry="5" fill="#064e3b" />
+        <circle cx="44" cy="65" r="1.8" fill="#064e3b" />
+        <circle cx="56" cy="65" r="1.8" fill="#064e3b" />
+        <path d="M43 74l3 4 4-3 4 3 3-4" stroke="#064e3b" strokeWidth="2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-pinguino-rey",
+    name: "Pingüino Rey",
+    category: "clasicos",
+    bg: ["#0284c7", "#0c4a6e"],
+    draw: () => (
+      <>
+        <path d="M36 20l6-7 8 5 8-5 6 7z" fill="#fbbf24" />
+        <ellipse cx="50" cy="59" rx="29" ry="30" fill="#0f172a" />
+        <path d="M50 38c-9 0-17 7-17 16 0 4 1 7 3 10-4 4-6 10-5 17 3 5 11 8 19 8s16-3 19-8c1-7-1-13-5-17 2-3 3-6 3-10 0-9-8-16-17-16z" fill="#f8fafc" />
+        <circle cx="41" cy="52" r="3.6" fill="#0f172a" />
+        <circle cx="59" cy="52" r="3.6" fill="#0f172a" />
+        <circle cx="42" cy="50.8" r="1.2" fill="#fff" />
+        <circle cx="60" cy="50.8" r="1.2" fill="#fff" />
+        <path d="M44 60h12l-6 8z" fill="#f97316" />
+        <ellipse cx="34" cy="59" rx="3.5" ry="2" fill="#fb7185" opacity=".7" />
+        <ellipse cx="66" cy="59" rx="3.5" ry="2" fill="#fb7185" opacity=".7" />
+      </>
+    ),
+  },
+  {
+    id: "art-capibara-chill",
+    name: "Capibara Chill",
+    category: "clasicos",
+    bg: ["#84cc16", "#365314"],
+    draw: () => (
+      <>
+        <circle cx="26" cy="36" r="7" fill="#78350f" />
+        <circle cx="74" cy="36" r="7" fill="#78350f" />
+        <rect x="20" y="34" width="60" height="50" rx="25" fill="#92400e" />
+        <ellipse cx="50" cy="68" rx="18" ry="13" fill="#b45309" />
+        <circle cx="50" cy="28" r="9" fill="#f97316" />
+        <path d="M50 19l3-4" stroke="#15803d" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M33 52h10M57 52h10" stroke="#1c1917" strokeWidth="3" strokeLinecap="round" />
+        <ellipse cx="44" cy="64" rx="2" ry="3" fill="#1c1917" />
+        <ellipse cx="56" cy="64" rx="2" ry="3" fill="#1c1917" />
+        <path d="M50 67v5M46 73c2 2 6 2 8 0" stroke="#1c1917" strokeWidth="2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-tigre-neon",
+    name: "Tigre Neon",
+    category: "clasicos",
+    bg: ["#ea580c", "#1e1b4b"],
+    draw: () => (
+      <>
+        <circle cx="25" cy="31" r="10" fill="#fb923c" />
+        <circle cx="75" cy="31" r="10" fill="#fb923c" />
+        <circle cx="25" cy="31" r="5" fill="#22d3ee" />
+        <circle cx="75" cy="31" r="5" fill="#22d3ee" />
+        <circle cx="50" cy="56" r="30" fill="#f97316" />
+        <path d="M45 27l5 9 5-9M22 50h10M24 58h8M78 50H68M76 58h-8" stroke="#1e1b4b" strokeWidth="3.5" strokeLinecap="round" />
+        <ellipse cx="50" cy="69" rx="14" ry="10" fill="#fff7ed" />
+        <circle cx="38" cy="52" r="4.5" fill="#22d3ee" />
+        <circle cx="62" cy="52" r="4.5" fill="#22d3ee" />
+        <circle cx="38" cy="52" r="2" fill="#0f172a" />
+        <circle cx="62" cy="52" r="2" fill="#0f172a" />
+        <path d="M46 65h8l-4 4z" fill="#1e1b4b" />
+      </>
+    ),
+  },
+
+  // --- Gaming y Consola ---
+  {
+    id: "art-mecha-dorado",
+    name: "Mecha Dorado",
+    category: "gaming",
+    bg: ["#eab308", "#422006"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}gold`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#fde047" />
+            <stop offset="1" stopColor="#ca8a04" />
+          </linearGradient>
+        </defs>
+        <path d="M50 14l10 16H40z" fill="#fef08a" />
+        <path d="M24 22l14 14H24zM76 22L62 36h14z" fill="#ef4444" />
+        <path d="M24 34h52l-6 44-20 10-20-10z" fill={`url(#${id}gold)`} />
+        <path d="M30 46h40v14H30z" fill="#0f172a" />
+        <path d="M34 52l12 2M66 52l-12 2" stroke="#38bdf8" strokeWidth="4" strokeLinecap="round" />
+        <path d="M42 70h16l-8 8z" fill="#ef4444" />
+      </>
+    ),
+  },
+  {
+    id: "art-caballero-pixel",
+    name: "Caballero Pixel",
+    category: "gaming",
+    bg: ["#64748b", "#0f172a"],
+    draw: () => (
+      <>
+        <rect x="44" y="12" width="12" height="12" fill="#ef4444" />
+        <rect x="24" y="24" width="52" height="54" rx="6" fill="#cbd5e1" />
+        <rect x="24" y="54" width="52" height="24" rx="4" fill="#94a3b8" />
+        <rect x="30" y="38" width="40" height="14" fill="#090d16" />
+        <rect x="36" y="42" width="8" height="6" fill="#fde047" />
+        <rect x="56" y="42" width="8" height="6" fill="#fde047" />
+        <rect x="40" y="62" width="4" height="10" fill="#475569" />
+        <rect x="48" y="62" width="4" height="10" fill="#475569" />
+        <rect x="56" y="62" width="4" height="10" fill="#475569" />
+      </>
+    ),
+  },
+  {
+    id: "art-heroe-esmeralda",
+    name: "Héroe Esmeralda",
+    category: "gaming",
+    bg: ["#16a34a", "#052e16"],
+    draw: () => (
+      <>
+        <path d="M20 50c0-20 14-32 30-32s30 12 30 32l8-16-24-4-14-14-14 14-24 4z" fill="#15803d" />
+        <circle cx="50" cy="56" r="24" fill="#fde2c7" />
+        <path d="M28 48l12-10 10 8 10-8 12 10c-2-14-10-20-22-20s-20 6-22 20z" fill="#facc15" />
+        <ellipse cx="41" cy="57" rx="3.2" ry="4.2" fill="#1e3a8a" />
+        <ellipse cx="59" cy="57" rx="3.2" ry="4.2" fill="#1e3a8a" />
+        <path d="M44 69c4 2.5 8 2.5 12 0" stroke="#92400e" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-piloto-kart",
+    name: "Piloto Kart",
+    category: "gaming",
+    bg: ["#dc2626", "#450a0a"],
+    draw: () => (
+      <>
+        <circle cx="50" cy="52" r="28" fill="#ef4444" />
+        <circle cx="50" cy="34" r="11" fill="#fff" />
+        <path d="M46 39v-10l8 10v-10" stroke="#dc2626" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="28" y="45" width="44" height="20" rx="10" fill="#0f172a" />
+        <rect x="33" y="49" width="34" height="12" rx="6" fill="#38bdf8" opacity=".85" />
+        <path d="M37 53h12" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" opacity=".8" />
+        <path d="M24 88c6-10 15-14 26-14s20 4 26 14z" fill="#f8fafc" />
+      </>
+    ),
+  },
+  {
+    id: "art-cazador-cosmico",
+    name: "Cazador Cósmico",
+    category: "gaming",
+    bg: ["#9333ea", "#1e1b4b"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}helm`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#fb923c" />
+            <stop offset="1" stopColor="#dc2626" />
+          </linearGradient>
+        </defs>
+        <path d="M20 96c4-18 14-24 30-24s26 6 30 24z" fill="#dc2626" />
+        <circle cx="50" cy="48" r="26" fill={`url(#${id}helm)`} />
+        <path d="M30 41h40l-4 15-16 6-16-6z" fill="#4ade80" />
+        <path d="M35 45h30" stroke="#bbf7d0" strokeWidth="2.5" strokeLinecap="round" />
+        <rect x="46" y="23" width="8" height="15" rx="2" fill="#fbbf24" />
+      </>
+    ),
+  },
+
+  // --- Anime y Acción ---
+  {
+    id: "art-guerrero-saiyan",
+    name: "Guerrero Saiyan Aura",
+    category: "anime",
+    bg: ["#facc15", "#0c4a6e"],
+    draw: (id) => (
+      <>
+        <defs>
+          <radialGradient id={`${id}aura`} cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stopColor="#fef08a" stopOpacity=".9" />
+            <stop offset="1" stopColor="#f59e0b" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="50" cy="52" r="44" fill={`url(#${id}aura)`} />
+        <path d="M22 46l-6-18 16 6 4-20 14 14 14-14 4 20 16-6-6 18z" fill="#fde047" />
+        <circle cx="50" cy="58" r="22" fill="#fde2c7" />
+        <path d="M36 53l10 3M64 53l-10 3" stroke="#18181b" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="41" cy="58" r="2.6" fill="#06b6d4" />
+        <circle cx="59" cy="58" r="2.6" fill="#06b6d4" />
+        <path d="M44 70h12" stroke="#92400e" strokeWidth="2.2" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-espiritu-kitsune",
+    name: "Espíritu Kitsune",
+    category: "anime",
+    bg: ["#f43f5e", "#31102f"],
+    draw: () => (
+      <>
+        <path d="M20 20l18 20-16 8zM80 20L62 40l16 8z" fill="#f8fafc" />
+        <path d="M25 27l9 10-8 4zM75 27l-9 10 8 4z" fill="#ef4444" />
+        <path d="M50 86c-18 0-30-16-30-34 0-12 12-20 30-20s30 8 30 20c0 18-12 34-30 34z" fill="#f8fafc" />
+        <path d="M28 47l14 4-8 6zM72 47l-14 4 8 6z" fill="#ef4444" />
+        <path d="M33 56l10 2M67 56l-10 2" stroke="#18181b" strokeWidth="3" strokeLinecap="round" />
+        <path d="M44 71c4 3 8 3 12 0" stroke="#ef4444" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        <circle cx="50" cy="40" r="2.5" fill="#ef4444" />
+      </>
+    ),
+  },
+  {
+    id: "art-samurai-lunar",
+    name: "Samurái Lunar",
+    category: "anime",
+    bg: ["#312e81", "#090a1a"],
+    draw: () => (
+      <>
+        <circle cx="50" cy="36" r="26" fill="#fef08a" opacity=".2" />
+        <path d="M36 22c4 10 24 10 28 0-4 6-24 6-28 0z" fill="#fde047" />
+        <path d="M16 42l34-14 34 14-8 10H24z" fill="#1e293b" />
+        <circle cx="50" cy="58" r="21" fill="#fde2c7" />
+        <path d="M29 56h42v16c0 6-9 11-21 11s-21-5-21-11z" fill="#0f172a" />
+        <path d="M36 50h10M54 50h10" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-mago-estelar",
+    name: "Mago Estelar",
+    category: "anime",
+    bg: ["#4f46e5", "#0f0728"],
+    draw: () => (
+      <>
+        <path d="M50 10l22 30H28z" fill="#312e81" />
+        <ellipse cx="50" cy="41" rx="34" ry="7" fill="#4338ca" />
+        <circle cx="50" cy="27" r="3" fill="#fde047" />
+        <circle cx="50" cy="60" r="22" fill="#090d16" />
+        <circle cx="42" cy="58" r="4" fill="#fde047" />
+        <circle cx="58" cy="58" r="4" fill="#fde047" />
+        <circle cx="24" cy="26" r="1.5" fill="#fff" />
+        <circle cx="78" cy="22" r="1.8" fill="#fde047" />
+      </>
+    ),
+  },
+  {
+    id: "art-pirata-sombrero",
+    name: "Pirata Sombrero",
+    category: "anime",
+    bg: ["#0ea5e9", "#0c4a6e"],
+    draw: () => (
+      <>
+        <path d="M22 44c2-16 14-24 28-24s26 8 28 24z" fill="#fde047" />
+        <rect x="22" y="38" width="56" height="6" fill="#dc2626" />
+        <ellipse cx="50" cy="45" rx="38" ry="7" fill="#facc15" />
+        <circle cx="50" cy="61" r="22" fill="#fde2c7" />
+        <circle cx="41" cy="58" r="3.4" fill="#111827" />
+        <circle cx="59" cy="58" r="3.4" fill="#111827" />
+        <path d="M38 68c6 7 18 7 24 0z" fill="#fff" stroke="#111827" strokeWidth="1.5" />
+      </>
+    ),
+  },
+
+  // --- Criaturas y Fantasía ---
+  {
+    id: "art-slime-arcoiris",
+    name: "Slime Arcoíris",
+    category: "fantasia",
+    bg: ["#06b6d4", "#1e1b4b"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}slime`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#f472b6" />
+            <stop offset=".5" stopColor="#a78bfa" />
+            <stop offset="1" stopColor="#22d3ee" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M50 22c-16 0-32 16-32 38 0 15 11 24 32 24s32-9 32-24c0-22-16-38-32-38z"
+          fill={`url(#${id}slime)`}
+        />
+        <ellipse cx="38" cy="40" rx="6" ry="3.5" fill="#fff" opacity=".6" transform="rotate(-25 38 40)" />
+        <circle cx="40" cy="56" r="4.5" fill="#0f172a" />
+        <circle cx="60" cy="56" r="4.5" fill="#0f172a" />
+        <circle cx="41.5" cy="54.2" r="1.5" fill="#fff" />
+        <circle cx="61.5" cy="54.2" r="1.5" fill="#fff" />
+        <path d="M44 66c3 3.5 9 3.5 12 0" stroke="#0f172a" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-golem-cristal",
+    name: "Golem Cristal",
+    category: "fantasia",
+    bg: ["#0d9488", "#042f2e"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}crys`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#67e8f9" />
+            <stop offset="1" stopColor="#0891b2" />
+          </linearGradient>
+        </defs>
+        <path d="M34 26l8-14 8 14 8-14 8 14z" fill="#a5f3fc" />
+        <path d="M22 36l14-12h28l14 12-6 40-22 12-22-12z" fill={`url(#${id}crys)`} />
+        <path d="M30 46h40v14H30z" fill="#083344" />
+        <circle cx="40" cy="53" r="4" fill="#fde047" />
+        <circle cx="60" cy="53" r="4" fill="#fde047" />
+        <path d="M38 69h24" stroke="#083344" strokeWidth="3" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-vampiro-chibi",
+    name: "Vampiro Chibi",
+    category: "fantasia",
+    bg: ["#7f1d1d", "#09040a"],
+    draw: () => (
+      <>
+        <path d="M18 64l10-20 44 0 10 20v36H18z" fill="#991b1b" />
+        <circle cx="50" cy="52" r="24" fill="#f1f5f9" />
+        <path d="M26 46c2-16 12-24 24-24s22 8 24 24l-14-8-10 8-10-8z" fill="#0f172a" />
+        <circle cx="41" cy="53" r="3.6" fill="#dc2626" />
+        <circle cx="59" cy="53" r="3.6" fill="#dc2626" />
+        <path d="M42 66h16" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
+        <path d="M44 66l2 4 2-4M52 66l2 4 2-4" fill="#fff" />
+      </>
+    ),
+  },
+
+  // --- Cine, Héroes y Sci-Fi ---
+  {
+    id: "art-agente-noir",
+    name: "Agente Noir",
+    category: "cine",
+    bg: ["#334155", "#020617"],
+    draw: () => (
+      <>
+        <path d="M24 100l10-24h32l10 24z" fill="#0f172a" />
+        <path d="M44 76l6 14 6-14z" fill="#f8fafc" />
+        <path d="M48 79l2 14 2-14z" fill="#ef4444" />
+        <circle cx="50" cy="53" r="22" fill="#e2e8f0" />
+        <path d="M26 36l6-16h36l6 16z" fill="#0f172a" />
+        <ellipse cx="50" cy="37" rx="34" ry="5" fill="#1e293b" />
+        <rect x="33" y="47" width="14" height="9" rx="2" fill="#020617" />
+        <rect x="53" y="47" width="14" height="9" rx="2" fill="#020617" />
+        <line x1="47" y1="50" x2="53" y2="50" stroke="#020617" strokeWidth="2" />
+      </>
+    ),
+  },
+  {
+    id: "art-detective-lupa",
+    name: "Detective Lupa",
+    category: "cine",
+    bg: ["#b45309", "#1c1917"],
+    draw: () => (
+      <>
+        <path d="M24 38c2-14 12-22 26-22s24 8 26 22z" fill="#78350f" />
+        <ellipse cx="50" cy="39" rx="30" ry="5" fill="#92400e" />
+        <circle cx="50" cy="58" r="22" fill="#fde2c7" />
+        <circle cx="40" cy="55" r="3.2" fill="#1c1917" />
+        <circle cx="62" cy="55" r="8" fill="#bae6fd" stroke="#fbbf24" strokeWidth="3" />
+        <circle cx="62" cy="55" r="3.6" fill="#1c1917" />
+        <line x1="68" y1="61" x2="78" y2="73" stroke="#92400e" strokeWidth="4" strokeLinecap="round" />
+        <path d="M44 69c4 2 8 2 12 0" stroke="#78350f" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-bruja-cosmica",
+    name: "Bruja Cósmica",
+    category: "cine",
+    bg: ["#7c3aed", "#1e1b4b"],
+    draw: () => (
+      <>
+        <circle cx="20" cy="24" r="1.5" fill="#fde047" />
+        <circle cx="80" cy="20" r="1.5" fill="#fde047" />
+        <path d="M50 10l18 28H32z" fill="#4c1d95" />
+        <ellipse cx="50" cy="39" rx="32" ry="6" fill="#5b21b6" />
+        <path d="M32 39h36v-4H32z" fill="#f472b6" />
+        <circle cx="50" cy="60" r="22" fill="#fde2c7" />
+        <ellipse cx="42" cy="58" rx="3.4" ry="4.5" fill="#4c1d95" />
+        <ellipse cx="58" cy="58" rx="3.4" ry="4.5" fill="#4c1d95" />
+        <path d="M45 69c3 2.5 7 2.5 10 0" stroke="#be185d" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
+    id: "art-astronauta-dorado",
+    name: "Astronauta Dorado",
+    category: "cine",
+    bg: ["#0f172a", "#020617"],
+    draw: (id) => (
+      <>
+        <defs>
+          <linearGradient id={`${id}goldvisor`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#fef08a" />
+            <stop offset="1" stopColor="#d97706" />
+          </linearGradient>
+        </defs>
+        <circle cx="20" cy="18" r="1.2" fill="#fde047" />
+        <circle cx="84" cy="28" r="1.2" fill="#fde047" />
+        <path d="M22 100c3-18 14-26 28-26s25 8 28 26z" fill="#f8fafc" />
+        <circle cx="50" cy="48" r="27" fill="#f8fafc" />
+        <rect x="28" y="33" width="44" height="30" rx="15" fill={`url(#${id}goldvisor)`} />
+        <path d="M35 40c6-4 14-4 20-2" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" opacity=".85" />
+        <rect x="44" y="80" width="12" height="6" rx="2" fill="#f59e0b" />
+      </>
+    ),
+  },
+  {
+    id: "art-dron-k9",
+    name: "Dron K9",
+    category: "cine",
+    bg: ["#38bdf8", "#0f172a"],
+    draw: () => (
+      <>
+        <rect x="18" y="28" width="12" height="24" rx="6" fill="#0284c7" />
+        <rect x="70" y="28" width="12" height="24" rx="6" fill="#0284c7" />
+        <rect x="24" y="26" width="52" height="50" rx="18" fill="#f1f5f9" />
+        <rect x="30" y="36" width="40" height="20" rx="10" fill="#0f172a" />
+        <circle cx="41" cy="46" r="4" fill="#38bdf8" />
+        <circle cx="59" cy="46" r="4" fill="#38bdf8" />
+        <ellipse cx="50" cy="64" rx="5" ry="3.5" fill="#0f172a" />
+        <path d="M44 71c3 2.5 9 2.5 12 0" stroke="#0f172a" strokeWidth="2" fill="none" strokeLinecap="round" />
+      </>
+    ),
+  },
 ];
 
 export const AVATAR_COUNT = ART.length;
+
 export const avatarName = (index: number) =>
   ART[((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT].name;
 
+export function getAvatarArt(avatarId?: string | null): AvatarArt | undefined {
+  if (!avatarId) return undefined;
+  return ART.find((a) => a.id === avatarId);
+}
+
 export function Avatar({
   index,
+  avatarId,
   imageUrl,
   universeId,
   alt,
@@ -329,18 +879,28 @@ export function Avatar({
   rounded = "rounded-full",
 }: {
   index: number;
+  avatarId?: string | null;
   imageUrl?: string | null;
   universeId?: string | null;
   alt?: string;
   className?: string;
   rounded?: string;
 }) {
-  const universe = getUniverse(universeId);
-  const safeIndex = universe && !imageUrl ? universe.fallbackAvatarIndex : index;
-  const art = ART[((safeIndex % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT];
+  const isExplicitArt = Boolean(avatarId?.startsWith("art-"));
+  const isExplicitUni = Boolean(avatarId?.startsWith("uni-"));
+  const resolvedUniverse = isExplicitArt
+    ? undefined
+    : getUniverse(isExplicitUni ? avatarId!.slice(4) : universeId);
+
+  const explicitArt = isExplicitArt ? getAvatarArt(avatarId) : undefined;
+  const fallbackIndex = resolvedUniverse ? resolvedUniverse.fallbackAvatarIndex : index;
+  const art = explicitArt ?? ART[((fallbackIndex % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT];
+
   const id = `av${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [imgFailed, setImgFailed] = useState(false);
-  const resolvedSrc = imageUrl || universe?.avatarUrl || null;
+
+  // Precedence: 1. imageUrl, 2. art- SVG, 3. uni- webp, 4. legacy universe?.avatarUrl, 5. ART[index]
+  const resolvedSrc = imageUrl || (isExplicitArt ? null : resolvedUniverse?.avatarUrl ?? null);
 
   useEffect(() => {
     setImgFailed(false);
@@ -357,7 +917,7 @@ export function Avatar({
       >
         <img
           src={resolvedSrc}
-          alt={alt ?? universe?.characterName ?? universe?.name ?? art.name}
+          alt={alt ?? resolvedUniverse?.characterName ?? resolvedUniverse?.name ?? art.name}
           referrerPolicy="no-referrer"
           decoding="async"
           draggable={false}

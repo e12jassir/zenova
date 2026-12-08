@@ -36,10 +36,10 @@ export function ExploreSubnav({
             onClick={() => navigate(t.route)}
             aria-current={active ? "page" : undefined}
             className={cx(
-              "min-h-9 shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold whitespace-nowrap backdrop-blur-md transition active:scale-95",
+              "min-h-9 shrink-0 rounded-full px-4 py-1.5 text-[13px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-200 active:scale-95",
               active
-                ? "border-accent bg-accent text-accent-ink"
-                : "border-white/12 bg-black/45 text-white/80 hover:text-white",
+                ? "bg-fg text-ink"
+                : "material text-fg/75 hover:text-fg",
             )}
           >
             {t.label}

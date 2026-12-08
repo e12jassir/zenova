@@ -1,22 +1,20 @@
-import { AnimatePresence, motion } from "motion/react";
 import { LayoutGrid, Rows3 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { currentYear, genreLabel, type CatalogId, type CatalogQuery } from "../lib/cinemeta";
-import { DedupeScope } from "../lib/dedupe";
+import { DedupeScope, useDedupe } from "../lib/dedupe";
 import { cx } from "../lib/format";
-import { usePagedCatalog } from "../lib/hooks";
-import { EASE_SPRING } from "../lib/motion";
-import { PLATFORM_ORDER, PLATFORMS } from "../lib/platforms";
-import { useSource, type SortMode } from "../lib/sources";
+import { useInView, usePagedCatalog } from "../lib/hooks";
+import { navigate } from "../lib/router";
+import { sortItems, useSource, type SortMode } from "../lib/sources";
 import { useActiveProfile } from "../lib/store";
-import type { MediaItem, MediaType } from "../lib/types";
+import { useTvMode } from "../lib/tv-mode";
+import type { MediaType } from "../lib/types";
 import { Hero } from "../components/Hero";
 import { ContinueRail } from "../components/HomeRails";
 import { ExploreSubnav } from "../components/ExploreSubnav";
 import { MediaGrid } from "../components/PageParts";
-import { GUTTER, SourceRail } from "../components/Rail";
+import { GUTTER, ItemsRail, SourceRail } from "../components/Rail";
 import { Top10Module } from "../components/Top10";
-import { PlatformWordmark } from "../components/Wordmarks";
 
 const GENRE_CHIPS: Array<{ id: string | null; label: string }> = [
   { id: null, label: "Todos" },
@@ -52,8 +50,39 @@ function catalogQuery(
   kids: boolean,
 ): CatalogQuery {
   const g = genre ?? (kids ? "Animation" : undefined);
-  if (sort === "recent") return { type, catalog: "year", genre: String(currentYear()) };
+  if (sort === "recent") {
+    return genre === null && !kids
+      ? { type, catalog: "year", genre: String(currentYear()) }
+      : { type, catalog: "top", genre: g };
+  }
   return { type, catalog: CATALOG_FOR[sort], genre: g };
+}
+
+function RecentGenreRail({
+  title,
+  query,
+  variant,
+}: {
+  title: string;
+  query: CatalogQuery;
+  variant: "landscape" | "poster";
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const tvMode = useTvMode();
+  const effectiveLimit = tvMode ? 12 : 30;
+  const visible = useInView(ref, tvMode ? "1100px 0px" : "700px", !tvMode);
+  const { items, loading, error } = useSource({ kind: "catalog", query }, visible);
+  const sorted = useMemo(() => sortItems(items, "recent"), [items]);
+  const shown = useDedupe(1, sorted, effectiveLimit, 1);
+  const tooFew = !loading && shown.length < 1;
+  return (
+    <div ref={ref} className="min-h-[1px]">
+      {!error && !tooFew && (tvMode ? visible : visible || shown.length > 0) && (
+        <ItemsRail title={title} items={shown} loading={loading || !visible} variant={variant} />
+      )}
+      {!visible && <div className="h-56" />}
+    </div>
+  );
 }
 
 export function Browse({ type }: { type: MediaType }) {
@@ -70,16 +99,17 @@ export function Browse({ type }: { type: MediaType }) {
   }, [type]);
 
   const main = catalogQuery(type, sort, genre, kids);
-  const genreFilter = useMemo(
-    () => (sort === "recent" && genre ? (i: MediaItem) => i.genres.includes(genre) : undefined),
-    [sort, genre],
-  );
+  const recentWithGenre = sort === "recent" && (genre !== null || kids);
   const heroSource = useSource({
     kind: "catalog",
     query: catalogQuery(type, sort === "recent" ? "trending" : sort, genre, kids),
   });
   const heroItems = heroSource.items.filter((i) => i.background && i.synopsis).slice(0, 6);
-  const paged = usePagedCatalog(view === "grid" ? main : null, genreFilter);
+  const paged = usePagedCatalog(view === "grid" ? main : null);
+  const gridItems = useMemo(
+    () => (recentWithGenre ? sortItems(paged.items, "recent") : paged.items),
+    [paged.items, recentWithGenre],
+  );
   const chips = kids ? KIDS_CHIPS : GENRE_CHIPS;
   const sortLabel = SORTS.find((s) => s.id === sort)!.label;
 
@@ -115,21 +145,15 @@ export function Browse({ type }: { type: MediaType }) {
               return (
                 <button
                   key={c.label}
+                  type="button"
                   onClick={() => setGenre(c.id)}
                   aria-pressed={active}
                   className={cx(
-                    "relative h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition",
-                    active ? "text-ink" : "text-fg/70 hover:text-fg",
+                    "h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150",
+                    active ? "bg-fg text-ink shadow-sm" : "text-fg/70 hover:text-fg",
                   )}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId={`genre-${type}`}
-                      transition={{ duration: 0.4, ease: EASE_SPRING }}
-                      className="absolute inset-0 rounded-full bg-fg"
-                    />
-                  )}
-                  <span className="relative">{c.label}</span>
+                  {c.label}
                 </button>
               );
             })}
@@ -139,21 +163,15 @@ export function Browse({ type }: { type: MediaType }) {
               {SORTS.map((s) => (
                 <button
                   key={s.id}
+                  type="button"
                   onClick={() => setSort(s.id)}
                   aria-pressed={sort === s.id}
                   className={cx(
-                    "relative h-7 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
-                    sort === s.id ? "text-ink" : "text-muted hover:text-fg",
+                    "h-7 shrink-0 whitespace-nowrap rounded-full px-2.5 text-[13px] font-medium transition-colors duration-150",
+                    sort === s.id ? "bg-fg text-ink shadow-sm" : "text-muted hover:text-fg",
                   )}
                 >
-                  {sort === s.id && (
-                    <motion.span
-                      layoutId={`sort-${type}`}
-                      transition={{ duration: 0.4, ease: EASE_SPRING }}
-                      className="absolute inset-0 rounded-full bg-fg"
-                    />
-                  )}
-                  <span className="relative">{s.label}</span>
+                  {s.label}
                 </button>
               ))}
             </div>
@@ -170,23 +188,17 @@ export function Browse({ type }: { type: MediaType }) {
               ).map(([id, Icon, name]) => (
                 <button
                   key={id}
+                  type="button"
                   onClick={() => setView(id)}
                   aria-pressed={view === id}
                   aria-label={name}
                   title={name}
                   className={cx(
-                    "relative flex size-7 items-center justify-center rounded-full",
-                    view === id ? "text-ink" : "text-muted hover:text-fg",
+                    "flex size-7 items-center justify-center rounded-full transition-colors duration-150",
+                    view === id ? "bg-fg text-ink shadow-sm" : "text-muted hover:text-fg",
                   )}
                 >
-                  {view === id && (
-                    <motion.span
-                      layoutId={`view-${type}`}
-                      transition={{ duration: 0.4, ease: EASE_SPRING }}
-                      className="absolute inset-0 rounded-full bg-fg"
-                    />
-                  )}
-                  <Icon className="relative size-3.5" />
+                  <Icon className="size-3.5" />
                 </button>
               ))}
             </div>
@@ -194,100 +206,72 @@ export function Browse({ type }: { type: MediaType }) {
         </div>
       </div>
 
-      <AnimatePresence mode="wait">
-        {view === "rails" ? (
-          <motion.div
-            key="rails"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <DedupeScope key={`${type}-${genre}-${sort}`}>
-              <div className="relative z-10 mt-6 space-y-8 sm:space-y-11">
-                {!genre && sort === "trending" && (
-                  <ContinueRail title={`Continuar viendo ${label.toLowerCase()}`} type={type} />
-                )}
-                {!genre && sort === "trending" && <Top10Module kids={kids} key={type} />}
+      {view === "rails" ? (
+        <div key="rails">
+          <DedupeScope key={`${type}-${genre}-${sort}`}>
+            <div className="relative z-10 mt-6 space-y-8 sm:space-y-11">
+              {!genre && sort === "trending" && (
+                <ContinueRail title={`Continuar viendo ${label.toLowerCase()}`} type={type} />
+              )}
+              {!genre && sort === "trending" && <Top10Module kids={kids} key={type} />}
+              {recentWithGenre ? (
+                <RecentGenreRail
+                  title={`${genre ? genreLabel(genre) : `Todas las ${label.toLowerCase()}`} · ${sortLabel.toLowerCase()}`}
+                  query={main}
+                  variant={type === "series" ? "poster" : "landscape"}
+                />
+              ) : (
                 <SourceRail
                   order={1}
                   title={`${genre ? genreLabel(genre) : `Todas las ${label.toLowerCase()}`} · ${sortLabel.toLowerCase()}`}
                   source={{ kind: "catalog", query: main }}
-                  exclude={genreFilter ? (i) => !genreFilter(i) : undefined}
                   variant={type === "series" ? "poster" : "landscape"}
                   limit={30}
+                  minItems={1}
                 />
-                {PLATFORM_ORDER.map((pid, i) => (
+              )}
+              {!genre &&
+                !kids &&
+                EXTRA_GENRES.map((g, i) => (
                   <SourceRail
-                    key={pid}
-                    order={2 + i}
-                    eyebrow={
-                      <span className="inline-flex h-3.5 text-fg/90">
-                        <PlatformWordmark id={pid} mono />
-                      </span>
-                    }
-                    title={`${label}${genre ? ` de ${genreLabel(genre).toLowerCase()}` : ""} en ${PLATFORMS[pid].name}`}
+                    key={g}
+                    order={10 + i}
+                    title={genreLabel(g)}
                     source={{
-                      kind: "platform",
-                      platform: pid,
-                      type,
-                      genres: genre ? [genre] : undefined,
-                      sort,
+                      kind: "catalog",
+                      query: {
+                        type,
+                        catalog: sort === "rating" ? "imdbRating" : "top",
+                        genre: g,
+                      },
                     }}
-                    variant={i % 2 ? "poster" : "landscape"}
-                    minItems={5}
+                    variant={i % 2 ? "landscape" : "poster"}
+                    onSeeAll={() => navigate({ name: "genre", genre: g })}
                   />
                 ))}
-                {!genre &&
-                  !kids &&
-                  EXTRA_GENRES.map((g, i) => (
-                    <SourceRail
-                      key={g}
-                      order={10 + i}
-                      title={genreLabel(g)}
-                      source={{
-                        kind: "catalog",
-                        query: {
-                          type,
-                          catalog: sort === "rating" ? "imdbRating" : "top",
-                          genre: g,
-                        },
-                      }}
-                      variant={i % 2 ? "landscape" : "poster"}
-                      onSeeAll={() => setGenre(GENRE_CHIPS.some((c) => c.id === g) ? g : null)}
-                    />
-                  ))}
-              </div>
-            </DedupeScope>
-          </motion.div>
-        ) : (
-          <motion.div
-            key="grid"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            className="pt-6"
-          >
-            <p className={cx("numeric mb-5 text-xs font-medium text-muted sm:text-sm", GUTTER)}>
-              {genre ? genreLabel(genre) : "Todos los géneros"} · {sortLabel}
-              {!paged.loading && ` · ${paged.items.length} títulos`}
-            </p>
-            <MediaGrid
-              items={paged.items}
-              loading={paged.loading}
-              done={paged.done}
-              onMore={paged.loadMore}
-              variant={type === "series" ? "poster" : "landscape"}
-              empty={
-                <p className="py-20 text-center text-muted">
-                  No encontramos títulos con estos filtros.
-                </p>
-              }
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </DedupeScope>
+        </div>
+      ) : (
+        <div key="grid" className="pt-6">
+          <p className={cx("numeric mb-5 text-xs font-medium text-muted sm:text-sm", GUTTER)}>
+            {genre ? genreLabel(genre) : "Todos los géneros"} · {sortLabel}
+            {!paged.loading && ` · ${gridItems.length} títulos`}
+          </p>
+          <MediaGrid
+            items={gridItems}
+            loading={paged.loading}
+            done={paged.done}
+            onMore={paged.loadMore}
+            variant={type === "series" ? "poster" : "landscape"}
+            empty={
+              <p className="py-20 text-center text-muted">
+                No encontramos títulos con estos filtros.
+              </p>
+            }
+          />
+        </div>
+      )}
     </div>
   );
 }

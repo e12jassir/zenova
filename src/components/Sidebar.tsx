@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import {
   Bookmark,
   Clapperboard,
@@ -11,8 +10,8 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { cx } from "../lib/format";
-import { EASE_SPRING } from "../lib/motion";
 import { navigate, routeHref, useRoute, type Route } from "../lib/router";
 import { actions, useActiveProfile, useProfileData } from "../lib/store";
 import type { Profile } from "../lib/types";
@@ -73,11 +72,16 @@ export function MobileNav() {
   return (
     <div
       data-tv-mobile-nav
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.65rem,var(--safe-bottom))] pt-3 md:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-5 pb-[max(0.75rem,var(--safe-bottom))] pt-6 md:hidden"
     >
+      {/* Soft floor fade so content never collides visually with the dock. */}
+      <div
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 -z-10 h-28 bg-gradient-to-t from-ink via-ink/70 to-transparent"
+      />
       <nav
         aria-label="Navegación móvil"
-        className="pointer-events-auto mx-auto grid max-w-[392px] grid-cols-5 items-center gap-1 rounded-full border border-white/12 bg-raised/90 p-1.5 shadow-[0_14px_38px_-8px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+        className="material-thick pointer-events-auto mx-auto grid max-w-[380px] grid-cols-5 items-center rounded-[26px] p-1.5 shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)]"
       >
         {MOBILE_TABS.map((item) => {
           const Icon = item.icon;
@@ -91,41 +95,39 @@ export function MobileNav() {
               href={routeHref(item.route)}
               aria-current={active ? "page" : undefined}
               className={cx(
-                "relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-[10.5px] font-semibold tracking-[-0.01em] transition active:scale-95",
-                active ? "text-fg" : "text-muted hover:text-fg",
+                "relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-[20px] px-1 text-[10.5px] font-medium tracking-[-0.005em] transition-[transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.94]",
+                active ? "text-fg" : "text-fg/50 hover:text-fg/80",
               )}
             >
               {active && (
                 <motion.span
-                  layoutId="mobile-pill-active"
-                  transition={{ duration: 0.35, ease: EASE_SPRING }}
-                  className="absolute inset-0 rounded-full bg-white/[0.10]"
+                  layoutId="mobile-tab-active"
+                  aria-hidden
+                  transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }}
+                  className="absolute inset-0 rounded-[20px] bg-white/[0.1] shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]"
                 />
               )}
               {isProfileTab ? (
                 <Avatar
                   index={profile.avatar}
+                  avatarId={profile.avatarId}
                   imageUrl={profile.avatarImage}
                   universeId={profile.universeId}
                   alt={profile.name}
                   rounded="rounded-full"
                   className={cx(
-                    "relative z-10 size-[22px] transition-transform",
-                    active ? "ring-2 ring-accent scale-105" : "ring-1 ring-white/25",
+                    "relative z-10 size-[22px] transition-[opacity,box-shadow] duration-200",
+                    active
+                      ? "shadow-[0_0_0_1.5px_var(--color-fg)]"
+                      : "opacity-75 shadow-[0_0_0_1px_rgb(255_255_255/0.2)]",
                   )}
                 />
               ) : (
-                <Icon
-                  className={cx(
-                    "relative z-10 size-[19px]",
-                    active && "text-accent",
-                  )}
-                  strokeWidth={active ? 2.25 : 1.85}
-                />
+                <Icon className="relative z-10 size-[21px]" strokeWidth={active ? 2.1 : 1.7} />
               )}
               <span className="relative z-10 leading-none">{item.label}</span>
               {badge !== undefined && badge > 0 && (
-                <span className="numeric absolute top-1 right-2.5 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-[8.5px] font-extrabold text-accent-ink">
+                <span className="numeric absolute top-1.5 right-[22%] z-10 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-fg px-1 text-[9px] font-semibold text-ink">
                   {badge > 9 ? "9+" : badge}
                 </span>
               )}

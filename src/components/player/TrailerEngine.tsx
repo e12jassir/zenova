@@ -94,25 +94,11 @@ export function TrailerEngine({
     kind: "play" | "pause" | "back" | "fwd";
   } | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
-  const episodeRef = useRef(episode);
-  episodeRef.current = episode;
 
   useEffect(() => {
     setCountdown(null);
     setEnded(false);
   }, [episode?.season, episode?.episode]);
-
-  const save = useCallback(() => {
-    const p = yt.current;
-    if (!p?.getCurrentTime) return;
-    try {
-      const t = p.getCurrentTime();
-      const d = p.getDuration();
-      if (d > 0 && t > 1) actions.saveProgress(item, t, d, episodeRef.current);
-    } catch {
-      /* player torn down */
-    }
-  }, [item]);
 
   useEffect(() => {
     if (!videoId) return;
@@ -157,7 +143,6 @@ export function TrailerEngine({
               }
               if (e.data === YT_STATE.ENDED) {
                 setEnded(true);
-                save();
               }
             },
             onError: () => setError(true),
@@ -167,7 +152,6 @@ export function TrailerEngine({
       .catch(() => setError(true));
     return () => {
       alive = false;
-      save();
       try {
         yt.current?.destroy();
       } catch {
@@ -186,19 +170,17 @@ export function TrailerEngine({
 
   useEffect(() => {
     if (!ready) return;
-    let ticks = 0;
     const t = window.setInterval(() => {
       const p = yt.current;
       if (!p) return;
       try {
         setTime(p.getCurrentTime());
-        if (++ticks % 20 === 0) save();
       } catch {
         /* noop */
       }
     }, 250);
     return () => window.clearInterval(t);
-  }, [ready, save]);
+  }, [ready]);
 
   const visibleChrome = chrome || !playing || panel !== null || ended || error;
   const pulse = (kind: "play" | "pause" | "back" | "fwd") => setFlash({ id: Date.now(), kind });
@@ -209,12 +191,11 @@ export function TrailerEngine({
     if (playing) {
       p.pauseVideo();
       pulse("pause");
-      save();
     } else {
       p.playVideo();
       pulse("play");
     }
-  }, [playing, ready, save]);
+  }, [playing, ready]);
 
   const seek = useCallback(
     (to: number) => {
@@ -359,7 +340,7 @@ export function TrailerEngine({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/40" />
             <div className="absolute inset-0 grid place-items-center">
-              <div className="size-14 animate-spin rounded-full border-[3px] border-white/15 border-t-accent" />
+              <div className="size-14 animate-spin rounded-full border-[3px] border-white/15 border-t-fg" />
             </div>
           </motion.div>
         )}
@@ -393,8 +374,8 @@ export function TrailerEngine({
           >
             {flash.kind === "play" && <Play className="ml-1 size-10 fill-fg" />}
             {flash.kind === "pause" && <Pause className="size-10 fill-fg" />}
-            {flash.kind === "back" && <span className="text-lg font-bold">-10s</span>}
-            {flash.kind === "fwd" && <span className="text-lg font-bold">+10s</span>}
+            {flash.kind === "back" && <span className="text-lg font-semibold">-10s</span>}
+            {flash.kind === "fwd" && <span className="text-lg font-semibold">+10s</span>}
           </motion.div>
         )}
       </AnimatePresence>
@@ -419,8 +400,8 @@ export function TrailerEngine({
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <h2 className="truncate text-lg font-bold sm:text-xl">{item.title}</h2>
-              <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-accent-ink uppercase">
+              <h2 className="truncate text-lg font-semibold sm:text-xl">{item.title}</h2>
+              <span className="shrink-0 rounded-md bg-fg px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-ink uppercase">
                 Tráiler Oficial
               </span>
             </div>
@@ -438,7 +419,7 @@ export function TrailerEngine({
           <button
             type="button"
             onClick={onSwitchMode}
-            className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-muted transition hover:text-fg"
+            className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-muted transition hover:text-fg"
           >
             <Clapperboard className="size-3.5" />
             <span>Ver {item.type === "series" ? "episodio completo" : "película completa"}</span>
@@ -446,7 +427,7 @@ export function TrailerEngine({
           <button
             type="button"
             aria-pressed={true}
-            className="flex items-center gap-1.5 rounded-full bg-fg px-3 py-1.5 text-xs font-bold text-ink"
+            className="flex items-center gap-1.5 rounded-full bg-fg px-3 py-1.5 text-[13px] font-medium text-ink"
           >
             <Film className="size-3.5" />
             <span>Tráiler</span>
@@ -501,15 +482,15 @@ export function TrailerEngine({
               onClick={onSwitchMode}
               wide
             >
-              <Clapperboard className="size-5 text-accent" />
-              <span className="hidden text-sm font-bold lg:inline">
+              <Clapperboard className="size-5 text-fg/70" />
+              <span className="hidden text-sm font-semibold lg:inline">
                 Ver {item.type === "series" ? "episodio" : "película"}
               </span>
             </CtrlButton>
             {nextEp && (
               <CtrlButton label="Siguiente episodio" onClick={() => onGoToEpisode(nextEp)} wide>
                 <SkipForward className="size-6 fill-fg" />
-                <span className="hidden text-sm font-bold lg:inline">Siguiente episodio</span>
+                <span className="hidden text-sm font-semibold lg:inline">Siguiente episodio</span>
               </CtrlButton>
             )}
             {episodesCount > 0 && (
@@ -569,18 +550,18 @@ export function TrailerEngine({
             exit={{ opacity: 0 }}
             className="absolute inset-0 z-10 grid place-items-center bg-black/70 px-6 backdrop-blur-sm"
           >
-            <div className="glass max-w-md rounded-3xl border border-line p-7 text-center shadow-2xl refract">
-              <p className="mb-1 text-xs font-bold tracking-wider text-accent uppercase">
+            <div className="glass max-w-md rounded-[24px] border border-line p-7 text-center shadow-2xl refract">
+              <p className="mb-1 text-xs font-semibold tracking-wider text-fg/70 uppercase">
                 T{nextEp.season}:E{nextEp.episode} · {nextEp.title}
               </p>
-              <p className="mb-6 text-xl font-bold text-fg sm:text-2xl">
+              <p className="mb-6 text-xl font-semibold text-fg sm:text-2xl">
                 Siguiente episodio en {countdown} s
               </p>
               <div className="flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => onGoToEpisode(nextEp)}
-                  className="inline-flex items-center gap-2 rounded-full bg-fg px-6 py-3 text-sm font-bold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="inline-flex items-center gap-2 rounded-full bg-fg px-6 py-3 text-sm font-semibold text-ink transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-white/25"
                 >
                   <Play className="size-4 fill-ink" />
                   Reproducir ahora
@@ -588,7 +569,7 @@ export function TrailerEngine({
                 <button
                   type="button"
                   onClick={() => setCountdown(null)}
-                  className="rounded-full bg-white/15 px-6 py-3 text-sm font-bold text-fg transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="rounded-full bg-white/15 px-6 py-3 text-sm font-semibold text-fg transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white/25"
                 >
                   Cancelar
                 </button>
@@ -608,12 +589,12 @@ export function TrailerEngine({
             className="absolute inset-0 z-10 grid place-items-center bg-black/70 backdrop-blur-sm"
           >
             <div className="text-center">
-              <p className="mb-6 text-2xl font-bold">¿Listo para ver el título completo?</p>
+              <p className="mb-6 text-2xl font-semibold">¿Listo para ver el título completo?</p>
               <div className="flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
                   onClick={onSwitchMode}
-                  className="inline-flex items-center gap-2 rounded-full bg-fg px-6 py-3 font-bold text-ink"
+                  className="inline-flex items-center gap-2 rounded-full bg-fg px-6 py-3 font-semibold text-ink"
                 >
                   <Play className="size-4 fill-ink" />
                   Ver {item.type === "series" ? "episodio" : "película"} ahora
@@ -621,14 +602,14 @@ export function TrailerEngine({
                 <button
                   type="button"
                   onClick={() => seek(0)}
-                  className="rounded-full bg-white/15 px-6 py-3 font-bold"
+                  className="rounded-full bg-white/15 px-6 py-3 font-semibold"
                 >
                   Repetir tráiler
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-full bg-white/15 px-6 py-3 font-bold"
+                  className="rounded-full bg-white/15 px-6 py-3 font-semibold"
                 >
                   Salir
                 </button>
@@ -641,7 +622,7 @@ export function TrailerEngine({
       {error && (
         <div className="absolute inset-0 z-20 grid place-items-center bg-black/85 px-6">
           <div className="max-w-md text-center">
-            <p className="mb-2 text-2xl font-bold">Tráiler no disponible</p>
+            <p className="mb-2 text-2xl font-semibold">Tráiler no disponible</p>
             <p className="mb-6 text-muted">
               Puedes reproducir directamente el contenido completo en nuestros servidores.
             </p>
@@ -649,7 +630,7 @@ export function TrailerEngine({
               <button
                 type="button"
                 onClick={onSwitchMode}
-                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-3 font-bold text-ink"
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-5 py-3 font-semibold text-ink"
               >
                 <Play className="size-4 fill-ink" />
                 Ver {item.type === "series" ? "episodio" : "película"}
@@ -659,7 +640,7 @@ export function TrailerEngine({
                   href={`https://www.youtube.com/watch?v=${videoId}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full bg-white/15 px-5 py-3 font-bold"
+                  className="inline-flex items-center gap-2 rounded-full bg-white/15 px-5 py-3 font-semibold"
                 >
                   Abrir en YouTube <ExternalLink className="size-4" />
                 </a>
@@ -667,7 +648,7 @@ export function TrailerEngine({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-full bg-white/15 px-5 py-3 font-bold"
+                className="rounded-full bg-white/15 px-5 py-3 font-semibold"
               >
                 Cerrar
               </button>

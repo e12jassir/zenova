@@ -61,7 +61,7 @@ export function CloudAuthForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <label className="block">
-        <span className="mb-1.5 block text-xs font-semibold tracking-wider text-muted uppercase">
+        <span className="eyebrow mb-2 block px-1 text-fg/45">
           Usuario
         </span>
         <input
@@ -73,7 +73,7 @@ export function CloudAuthForm({
           aria-describedby={username.length > 0 && !userValid ? userHintId : undefined}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="Nombre de usuario"
-          className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent focus:bg-surface-hi"
+          className="min-h-12 w-full rounded-[14px] border border-transparent bg-white/[0.06] px-4 py-3 text-[16px] text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] placeholder:text-fg/35 outline-none transition-[background-color,border-color] duration-200 focus:border-white/30 focus:bg-white/[0.09]"
         />
         {username.length > 0 && !userValid && (
           <span id={userHintId} className="mt-1.5 block text-xs text-muted">
@@ -83,7 +83,7 @@ export function CloudAuthForm({
       </label>
 
       <label className="block">
-        <span className="mb-1.5 block text-xs font-semibold tracking-wider text-muted uppercase">
+        <span className="eyebrow mb-2 block px-1 text-fg/45">
           Contraseña
         </span>
         <div className="relative">
@@ -96,7 +96,7 @@ export function CloudAuthForm({
             aria-describedby={error ? errorId : undefined}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Mínimo 6 caracteres"
-            className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 pr-12 text-base font-medium text-fg placeholder:text-dim outline-none transition focus:border-accent focus:bg-surface-hi"
+            className="min-h-12 w-full rounded-[14px] border border-transparent bg-white/[0.06] px-4 py-3 pr-12 text-[16px] text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] placeholder:text-fg/35 outline-none transition-[background-color,border-color] duration-200 focus:border-white/30 focus:bg-white/[0.09]"
           />
           <button
             type="button"
@@ -113,7 +113,7 @@ export function CloudAuthForm({
         <div
           id={errorId}
           role="alert"
-          className="rounded-xl border border-danger/35 bg-danger/15 px-4 py-3 text-sm font-medium text-danger"
+          className="rounded-[14px] bg-danger/12 px-4 py-3 text-sm font-medium text-danger"
         >
           {error}
         </div>
@@ -122,7 +122,7 @@ export function CloudAuthForm({
       <button
         type="submit"
         disabled={!canSubmit}
-        className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-fg px-6 py-3.5 text-base font-bold text-ink transition hover:bg-white active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-full bg-fg px-6 py-3.5 text-[15px] font-semibold tracking-[-0.01em] text-ink transition-[transform,background-color,opacity] duration-200 hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-white/[0.1] disabled:text-fg/40"
       >
         {isBusy && <Loader2 className="size-4 animate-spin" />}
         {submitLabel ?? (mode === "login" ? "Iniciar sesión" : "Crear cuenta")}
@@ -137,7 +137,7 @@ export function CloudAuthForm({
             onModeChange(mode === "login" ? "register" : "login");
             setError(null);
           }}
-          className="font-bold text-fg underline-offset-4 transition hover:text-white hover:underline"
+          className="font-semibold text-fg underline-offset-4 transition hover:text-white hover:underline"
         >
           {mode === "login" ? "Crear cuenta" : "Iniciar sesión"}
         </button>

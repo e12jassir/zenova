@@ -10,8 +10,7 @@ import { useTvMode } from "../lib/tv-mode";
 import type { MediaItem, Profile } from "../lib/types";
 import { ui } from "../lib/ui";
 import { resolveProfileAtmosphere } from "../lib/universes";
-import { BrandHubs } from "../components/BrandHubs";
-import { Hero, SourceEyebrow } from "../components/Hero";
+import { Hero } from "../components/Hero";
 import { ContinueRail, ForYouRail, MyListRail } from "../components/HomeRails";
 import { GUTTER, SourceRail } from "../components/Rail";
 import { SmartImage } from "../components/SmartImage";
@@ -80,7 +79,7 @@ function ConsoleQuickDeck({
           id: "resume",
           label: "Reanudar",
           title: latestResume.item.title,
-          icon: <Play className="size-4 fill-accent text-accent" />,
+          icon: <Play className="size-4 fill-current text-fg/70" />,
           bg: latestResume.item.background,
           onClick: () =>
             ui.play(
@@ -94,7 +93,7 @@ function ConsoleQuickDeck({
           id: "movies",
           label: "Explorar",
           title: "Explorar catálogo",
-          icon: <Clapperboard className="size-4 text-accent" />,
+          icon: <Clapperboard className="size-4 text-fg/70" />,
           bg: fallbackBgs[0],
           onClick: () => navigate({ name: "movies" }),
         },
@@ -102,7 +101,7 @@ function ConsoleQuickDeck({
       id: "profile",
       label: atmosphere.universe ? atmosphere.universe.worldLabel : "Tu perfil",
       title: "Personalizar perfil",
-      icon: <Sparkles className="size-4 text-accent" />,
+      icon: <Sparkles className="size-4 text-fg/70" />,
       bg: atmosphere.bannerUrl ?? fallbackBgs[1],
       onClick: () => profile && ui.editProfile(profile.id),
     },
@@ -110,7 +109,7 @@ function ConsoleQuickDeck({
       id: "categories",
       label: "Géneros",
       title: "Explorar categorías",
-      icon: <LayoutGrid className="size-4 text-accent" />,
+      icon: <LayoutGrid className="size-4 text-fg/70" />,
       bg: fallbackBgs[2],
       onClick: () => navigate({ name: "categories" }),
     },
@@ -118,7 +117,7 @@ function ConsoleQuickDeck({
       id: "list",
       label: `${data.list.length} ${data.list.length === 1 ? "título" : "títulos"}`,
       title: "Mi lista",
-      icon: <Bookmark className="size-4 text-accent" />,
+      icon: <Bookmark className="size-4 text-fg/70" />,
       bg: listFirstBg ?? fallbackBgs[3],
       onClick: () => navigate({ name: "list" }),
     },
@@ -147,11 +146,11 @@ function ConsoleQuickDeck({
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/15" />
             <div className="relative z-10 flex h-full flex-col justify-between p-3.5 sm:p-4">
-              <span className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-[10px] font-extrabold tracking-wider text-white/90 uppercase">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-[10px] font-semibold tracking-wider text-white/90 uppercase">
                 {c.icon}
                 <span>{c.label}</span>
               </span>
-              <span className="truncate text-sm font-extrabold tracking-tight text-white sm:text-base">
+              <span className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
                 {c.title}
               </span>
             </div>
@@ -175,25 +174,22 @@ export function Home() {
       <Hero
         items={hero.items}
         loading={hero.loading}
-        eyebrowFor={(item) =>
-          item.source ? (
-            <SourceEyebrow item={item} />
-          ) : (
-            <span className="eyebrow text-fg/80">N.º 1 en películas hoy</span>
-          )
-        }
+        eyebrowFor={(item) => (
+          <span className="eyebrow text-fg/80">
+            Destacado hoy · {item.type === "series" ? "Serie" : "Película"}
+          </span>
+        )}
       />
       <DedupeScope>
         <div className="relative z-10 mt-2 space-y-8 sm:mt-4 sm:space-y-11">
           {tvMode && <ConsoleQuickDeck profile={profile} fallbackBgs={quickBgs} />}
           <ContinueRail />
           <Top10Module kids={kids} />
-          <BrandHubs />
           {kids ? (
             <>
               <SourceRail
                 order={1}
-                title="Disney+ para toda la familia"
+                title="Películas familiares imperdibles"
                 source={{ kind: "platform", platform: "dnp", type: "movie" }}
               />
               <SourceRail
@@ -205,7 +201,7 @@ export function Home() {
               <ForYouRail order={3} />
               <SourceRail
                 order={4}
-                title="Aventuras en Netflix"
+                title="Aventuras sin límites"
                 source={{ kind: "platform", platform: "nfx" }}
               />
               <SourceRail
@@ -233,41 +229,41 @@ export function Home() {
             <>
               <SourceRail
                 order={1}
-                eyebrow="Netflix"
+                eyebrow="Tendencias"
                 title="Las series de las que todos hablan"
                 source={{ kind: "platform", platform: "nfx", type: "series" }}
-                onSeeAll={() => navigate({ name: "brand", platform: "nfx" })}
+                onSeeAll={() => navigate({ name: "series" })}
               />
               <ForYouRail order={2} />
               <SourceRail
                 order={3}
-                eyebrow="HBO Max"
-                title="Prestigio HBO"
+                eyebrow="Prestigio"
+                title="Series aclamadas por la crítica"
                 source={{ kind: "platform", platform: "hbm", type: "series" }}
                 variant="poster"
-                onSeeAll={() => navigate({ name: "brand", platform: "hbm" })}
+                onSeeAll={() => navigate({ name: "series" })}
               />
               <SourceRail
                 order={4}
-                eyebrow="Disney+"
-                title="Marvel, Pixar y la magia de Disney"
+                eyebrow="Gran cine"
+                title="Aventura, fantasía y mundos épicos"
                 source={{ kind: "platform", platform: "dnp", type: "movie" }}
-                onSeeAll={() => navigate({ name: "brand", platform: "dnp" })}
+                onSeeAll={() => navigate({ name: "movies" })}
               />
               <SourceRail
                 order={5}
-                eyebrow="Apple TV+"
-                title="Apple Originals"
+                eyebrow="Selección Zenova"
+                title="Historias originales imperdibles"
                 source={{ kind: "platform", platform: "atp", type: "series" }}
-                onSeeAll={() => navigate({ name: "brand", platform: "atp" })}
+                onSeeAll={() => navigate({ name: "series" })}
               />
               <SourceRail
                 order={6}
-                eyebrow="Prime Video"
-                title="Cine del momento en Prime Video"
+                eyebrow="En cartelera"
+                title="Cine taquillero del momento"
                 source={{ kind: "platform", platform: "amp", type: "movie" }}
                 variant="poster"
-                onSeeAll={() => navigate({ name: "brand", platform: "amp" })}
+                onSeeAll={() => navigate({ name: "movies" })}
               />
               <SourceRail
                 order={7}
@@ -278,7 +274,7 @@ export function Home() {
               <MyListRail />
               <SourceRail
                 order={8}
-                title="Películas taquilleras en Netflix"
+                title="Películas más vistas esta semana"
                 source={{ kind: "platform", platform: "nfx", type: "movie" }}
                 variant="poster"
               />
@@ -286,7 +282,7 @@ export function Home() {
                 <>
                   <SourceRail
                     order={9}
-                    title="Joyas de la crítica en HBO Max"
+                    title="Joyas mejor calificadas"
                     source={{ kind: "platform", platform: "hbm", sort: "rating" }}
                   />
                   <SourceRail
