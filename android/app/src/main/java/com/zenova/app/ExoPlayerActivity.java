@@ -169,11 +169,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
         }
     };
 
+    private String activeSourceId = null;
     private String playbackUrl;
     private String playbackKind;
     private String preferredAudio = "latino";
     private String preferredSubtitle = "es";
     private int accentColor = 0xFFF0A640;
+    private DefaultHttpDataSource.Factory httpDataSourceFactory;
     private List<MediaItem.SubtitleConfiguration> subtitleConfigs;
     private boolean retriedAsHls = false;
     private boolean retriedLocalResolve = false;
@@ -188,6 +190,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private int episode = -1;
     private boolean isMovie = false;
     private String torrHash = null;
+    private boolean hasExplicitFileIdx = false;
+
+    private final List<FallbackSourceEntry> fallbackQueue = new ArrayList<>();
+    private int nextFallbackIndex = 0;
+    private final ArrayList<String> failedSourceIds = new ArrayList<>();
+    private boolean prewarmedNextFallback = false;
+    private int launchGeneration = 0;
 
     private boolean hasAutoSelectedAudio = false;
     private String lastForcedAudioTrackKey = null;
@@ -201,9 +210,11 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private String errorMessage = null;
     private long zeroSpeedSinceMs = 0L;
     private long crawlSpeedSinceMs = 0L;
-    private static final long STALL_FAILOVER_MS = 14_000L;
-    private static final long CRAWL_FAILOVER_MS = 22_000L;
-    private static final double CRAWL_SPEED_THRESHOLD_BPS = 25_600.0;
+    private static final long PREWARM_NEXT_AT_MS = 2_000L;
+    private static final long DEAD_SWARM_FAILOVER_MS = 5_500L;
+    private static final long PEER_HANDSHAKE_FAILOVER_MS = 9_500L;
+    private static final long CRAWL_FAILOVER_MS = 11_000L;
+    private static final double CRAWL_SPEED_THRESHOLD_BPS = 24_576.0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -223,6 +234,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
             (savedSubSize >= 0 && savedSubSize < SUBTITLE_SIZE_FRACTIONS.length) ? savedSubSize : 1;
 
         Intent intent = getIntent();
+        activeSourceId = intent.getStringExtra("sourceId");
         playbackUrl = intent.getStringExtra("url");
         String title = intent.getStringExtra("title");
         String subtitleText = intent.getStringExtra("subtitleText");
@@ -239,6 +251,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
         }
         String headersJson = intent.getStringExtra("headersJson");
         String subtitlesJson = intent.getStringExtra("subtitlesJson");
+        String fallbackSourcesJson = intent.getStringExtra("fallbackSourcesJson");
         initialTimeSec = intent.getDoubleExtra("initialTimeSec", 0.0);
         hasNextEpisode = intent.getBooleanExtra("hasNextEpisode", false);
         nextEpisodeLabel = intent.getStringExtra("nextEpisodeLabel");
@@ -251,9 +264,11 @@ public class ExoPlayerActivity extends AppCompatActivity {
         episode = intent.getIntExtra("episode", -1);
         isMovie = intent.getBooleanExtra("isMovie", false);
         torrHash = intent.getStringExtra("torrHash");
+        hasExplicitFileIdx = intent.getBooleanExtra("hasExplicitFileIdx", false);
         if (TextUtils.isEmpty(torrHash) && !TextUtils.isEmpty(playbackUrl)) {
             torrHash = TorrServerManager.extractInfoHashFromUrl(playbackUrl);
         }
+        parseFallbackSources(fallbackSourcesJson);
 
         FrameLayout root = findViewById(R.id.exo_root);
         rootLayout = root;
@@ -335,8 +350,9 @@ public class ExoPlayerActivity extends AppCompatActivity {
         DefaultHttpDataSource.Factory dataSourceFactory = new DefaultHttpDataSource.Factory()
             .setUserAgent(DEFAULT_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(25_000)
+            .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000);
+        httpDataSourceFactory = dataSourceFactory;
 
         Map<String, String> headers = parseHeaders(headersJson);
         if (!headers.isEmpty()) {
@@ -346,7 +362,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
         subtitleConfigs = parseSubtitles(subtitlesJson);
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(8_000, 25_000, 750, 1_500)
+            .setBufferDurationsMs(6_000, 24_000, 600, 1_500)
             .build();
 
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -401,6 +417,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
                         statusExecutor = Executors.newSingleThreadExecutor();
                     }
                     final String currentUrl = playbackUrl;
+                    final int gen = launchGeneration;
                     statusExecutor.execute(() -> {
                         boolean alive = TorrServerManager.ensureRunning(getApplicationContext());
                         String resolved = alive
@@ -414,15 +431,17 @@ public class ExoPlayerActivity extends AppCompatActivity {
                                 null
                             )
                             : currentUrl;
+                        boolean isDeadSentinel = TorrServerManager.DEAD_SWARM_SENTINEL.equals(resolved);
                         boolean serverWasDown =
                             error.getCause() != null
                                 && error.getCause().toString().contains("ConnectException");
-                        boolean indexChanged = resolved != null && !resolved.equals(currentUrl);
+                        boolean indexChanged =
+                            !isDeadSentinel && resolved != null && !resolved.equals(currentUrl);
                         runOnUiThread(() -> {
-                            if (finished || isFinishing() || isDestroyed() || player == null) {
+                            if (finished || isFinishing() || isDestroyed() || player == null || gen != launchGeneration) {
                                 return;
                             }
-                            if (alive && (indexChanged || serverWasDown)) {
+                            if (alive && !isDeadSentinel && (indexChanged || serverWasDown)) {
                                 playbackUrl = resolved;
                                 hasAutoSelectedAudio = false;
                                 lastForcedAudioTrackKey = null;
@@ -433,13 +452,16 @@ public class ExoPlayerActivity extends AppCompatActivity {
                                 player.prepare();
                                 player.setPlayWhenReady(true);
                                 startStatusPollingIfLocal();
-                            } else {
+                            } else if (!trySwitchToNextFallback("Cambiando a siguiente fuente…")) {
                                 hadError = true;
                                 errorMessage = error.getMessage();
                                 finishWithResult();
                             }
                         });
                     });
+                    return;
+                }
+                if (trySwitchToNextFallback("Cambiando a siguiente fuente…")) {
                     return;
                 }
                 hadError = true;
@@ -503,43 +525,89 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
         playerView.setPlayer(player);
         startOverlayCheckLoopIfNeeded();
+        startCurrentSourcePlayback("Conectando P2P…");
+        fetchIntroWindowOnce();
+    }
+
+    private boolean isDirectVideoFilename(String name) {
+        if (TextUtils.isEmpty(name)) return false;
+        String lower = name.trim().toLowerCase(Locale.US);
+        return lower.endsWith(".mp4")
+            || lower.endsWith(".mkv")
+            || lower.endsWith(".webm")
+            || lower.endsWith(".m4v")
+            || lower.endsWith(".avi")
+            || lower.endsWith(".mov");
+    }
+
+    private void startCurrentSourcePlayback(String initialStatusMessage) {
+        if (player == null || TextUtils.isEmpty(playbackUrl)) return;
+        final int gen = ++launchGeneration;
+        zeroSpeedSinceMs = 0L;
+        crawlSpeedSinceMs = 0L;
+        prewarmedNextFallback = false;
 
         boolean isLocalTorrStream = playbackUrl.startsWith("http://127.0.0.1:8090/stream/");
-        boolean needsPackResolution = isLocalTorrStream && (!isMovie || !playbackUrl.contains("index=1&"));
         if (isLocalTorrStream) {
             isBuffering = true;
             loadingOverlay.setVisibility(View.VISIBLE);
             topBar.setVisibility(View.VISIBLE);
             topBar.bringToFront();
-            if (loadingText != null) {
-                loadingText.setText("Conectando P2P…");
+            if (loadingText != null && !TextUtils.isEmpty(initialStatusMessage)) {
+                loadingText.setText(initialStatusMessage);
             }
-            if (statusExecutor == null) {
+            if (statusExecutor == null || statusExecutor.isShutdown()) {
                 statusExecutor = Executors.newSingleThreadExecutor();
             }
+
+            // Fast-path: single-file movies with explicit Stremio fileIdx + video filename
+            // start ExoPlayer immediately in 0ms while keeping onPlayerError pack-resolution fallback.
+            boolean canFastDirectStart =
+                isMovie
+                    && hasExplicitFileIdx
+                    && isDirectVideoFilename(targetFilename)
+                    && TorrServerManager.isEchoHealthy();
+
+            if (canFastDirectStart) {
+                player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
+                if (initialTimeSec > 10.0) {
+                    player.seekTo((long) (initialTimeSec * 1000.0));
+                }
+                player.prepare();
+                player.setPlayWhenReady(true);
+                startStatusPollingIfLocal();
+                return;
+            }
+
             final String rawUrl = playbackUrl;
-            final boolean doResolve = needsPackResolution;
             statusExecutor.execute(() -> {
                 TorrServerManager.ensureRunning(getApplicationContext());
-                String resolvedUrl = doResolve
-                    ? TorrServerManager.resolveExactStreamUrl(
-                        rawUrl,
-                        targetFilename,
-                        season,
-                        episode,
-                        isMovie,
-                        torrHash,
-                        msg -> runOnUiThread(() -> {
-                            if (loadingText != null
-                                && loadingOverlay != null
-                                && loadingOverlay.getVisibility() == View.VISIBLE) {
-                                loadingText.setText(msg);
-                            }
-                        })
-                    )
-                    : rawUrl;
+                String resolvedUrl = TorrServerManager.resolveExactStreamUrl(
+                    rawUrl,
+                    targetFilename,
+                    season,
+                    episode,
+                    isMovie,
+                    torrHash,
+                    msg -> runOnUiThread(() -> {
+                        if (gen == launchGeneration
+                            && loadingText != null
+                            && loadingOverlay != null
+                            && loadingOverlay.getVisibility() == View.VISIBLE) {
+                            loadingText.setText(msg);
+                        }
+                    })
+                );
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || player == null) {
+                    if (finished || isFinishing() || isDestroyed() || player == null || gen != launchGeneration) {
+                        return;
+                    }
+                    if (TorrServerManager.DEAD_SWARM_SENTINEL.equals(resolvedUrl)) {
+                        if (!trySwitchToNextFallback("Fuente sin peers · Probando siguiente…")) {
+                            hadError = true;
+                            errorMessage = "Sin peers activos";
+                            finishWithResult();
+                        }
                         return;
                     }
                     playbackUrl = resolvedUrl;
@@ -558,15 +626,145 @@ public class ExoPlayerActivity extends AppCompatActivity {
             });
         } else {
             player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
-
             if (initialTimeSec > 10.0) {
                 player.seekTo((long) (initialTimeSec * 1000.0));
             }
-
             player.prepare();
             player.setPlayWhenReady(true);
         }
-        fetchIntroWindowOnce();
+    }
+
+    private void prewarmNextFallbackCandidate() {
+        if (nextFallbackIndex >= fallbackQueue.size()) return;
+        FallbackSourceEntry next = fallbackQueue.get(nextFallbackIndex);
+        if (next != null && !TextUtils.isEmpty(next.url)) {
+            TorrServerManager.warmTorrentAsync(next.url);
+        }
+    }
+
+    private boolean trySwitchToNextFallback(String reasonPrefix) {
+        if (finished || isFinishing() || isDestroyed() || player == null) {
+            return false;
+        }
+        while (nextFallbackIndex < fallbackQueue.size()) {
+            FallbackSourceEntry next = fallbackQueue.get(nextFallbackIndex++);
+            if (next == null || TextUtils.isEmpty(next.url)) {
+                continue;
+            }
+            stopStatusPolling();
+            if (!TextUtils.isEmpty(activeSourceId) && !failedSourceIds.contains(activeSourceId)) {
+                failedSourceIds.add(activeSourceId);
+            }
+            String oldHash = torrHash;
+            String nextHash = !TextUtils.isEmpty(next.torrHash)
+                ? next.torrHash
+                : TorrServerManager.extractInfoHashFromUrl(next.url);
+            if (!TextUtils.isEmpty(oldHash) && !oldHash.equalsIgnoreCase(nextHash)) {
+                TorrServerManager.dropTorrentAsync(oldHash);
+            }
+
+            player.stop();
+            activeSourceId = next.sourceId;
+            playbackUrl = next.url;
+            playbackKind = next.kind;
+            targetFilename = next.targetFilename;
+            torrHash = nextHash;
+            hasExplicitFileIdx = next.hasExplicitFileIdx;
+            subtitleConfigs = next.subtitles;
+            if (httpDataSourceFactory != null) {
+                httpDataSourceFactory.setDefaultRequestProperties(next.headers);
+            }
+            retriedAsHls = false;
+            retriedLocalResolve = false;
+            hasAutoSelectedAudio = false;
+            lastForcedAudioTrackKey = null;
+
+            String badge = !TextUtils.isEmpty(next.addonName) ? next.addonName : "opción " + (nextFallbackIndex + 1);
+            String msg = (!TextUtils.isEmpty(reasonPrefix) ? reasonPrefix : "Cambiando fuente")
+                + " (" + badge + ")…";
+            startCurrentSourcePlayback(msg);
+            return true;
+        }
+        return false;
+    }
+
+    private void parseFallbackSources(String fallbackSourcesJson) {
+        fallbackQueue.clear();
+        nextFallbackIndex = 0;
+        if (TextUtils.isEmpty(fallbackSourcesJson)) return;
+        try {
+            JSONArray arr = new JSONArray(fallbackSourcesJson);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String url = obj.optString("url", "").trim();
+                if (url.isEmpty()) continue;
+                String sourceId = obj.optString("sourceId", "");
+                String kind = obj.optString("kind", "mp4");
+                String addonName = obj.optString("addonName", "");
+                String filename = obj.has("targetFilename") && !obj.isNull("targetFilename")
+                    ? obj.optString("targetFilename", null)
+                    : null;
+                String hash = obj.has("torrHash") && !obj.isNull("torrHash")
+                    ? obj.optString("torrHash", null)
+                    : null;
+                boolean explicitIdx = obj.optBoolean("hasExplicitFileIdx", false);
+                JSONObject headersObj = obj.optJSONObject("headers");
+                Map<String, String> hdrs =
+                    headersObj != null ? parseHeaders(headersObj.toString()) : new HashMap<>();
+                JSONArray subsArr = obj.optJSONArray("subtitles");
+                List<MediaItem.SubtitleConfiguration> subs =
+                    subsArr != null ? parseSubtitles(subsArr.toString()) : new ArrayList<>();
+                fallbackQueue.add(
+                    new FallbackSourceEntry(
+                        sourceId,
+                        url,
+                        kind,
+                        addonName,
+                        filename,
+                        hash,
+                        explicitIdx,
+                        hdrs,
+                        subs
+                    )
+                );
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static final class FallbackSourceEntry {
+        final String sourceId;
+        final String url;
+        final String kind;
+        final String addonName;
+        final String targetFilename;
+        final String torrHash;
+        final boolean hasExplicitFileIdx;
+        final Map<String, String> headers;
+        final List<MediaItem.SubtitleConfiguration> subtitles;
+
+        FallbackSourceEntry(
+            String sourceId,
+            String url,
+            String kind,
+            String addonName,
+            String targetFilename,
+            String torrHash,
+            boolean hasExplicitFileIdx,
+            Map<String, String> headers,
+            List<MediaItem.SubtitleConfiguration> subtitles
+        ) {
+            this.sourceId = sourceId;
+            this.url = url;
+            this.kind = kind;
+            this.addonName = addonName;
+            this.targetFilename = targetFilename;
+            this.torrHash = torrHash;
+            this.hasExplicitFileIdx = hasExplicitFileIdx;
+            this.headers = headers;
+            this.subtitles = subtitles;
+        }
     }
 
     private MediaItem buildMediaItem(
@@ -1698,6 +1896,12 @@ public class ExoPlayerActivity extends AppCompatActivity {
         data.putExtra("openEpisodes", openEpisodes);
         data.putExtra("nextEpisode", nextEpisode);
         data.putExtra("errorMessage", errorMessage);
+        if (!TextUtils.isEmpty(activeSourceId)) {
+            data.putExtra("activeSourceId", activeSourceId);
+        }
+        if (!failedSourceIds.isEmpty()) {
+            data.putStringArrayListExtra("failedSourceIds", new ArrayList<>(failedSourceIds));
+        }
 
         setResult(RESULT_OK, data);
         finish();
@@ -1869,7 +2073,10 @@ public class ExoPlayerActivity extends AppCompatActivity {
                 if (active == null) return;
 
                 int seeds = active.optInt("connected_seeders", 0);
-                int peers = active.optInt("active_peers", 0);
+                int peers = Math.max(
+                    active.optInt("active_peers", 0),
+                    active.optInt("total_peers", 0)
+                );
                 double speedBytes = active.optDouble("download_speed", 0.0);
                 String speedLabel = speedBytes >= 1048576.0
                     ? String.format(Locale.US, "%.1f MB/s", speedBytes / 1048576.0)
@@ -1878,12 +2085,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
                 if (seeds > 0 || speedBytes >= 1024.0) {
                     label = String.format(Locale.US, "Cargando video… %d seeds · %s", Math.max(seeds, 1), speedLabel);
                 } else if (peers > 0) {
-                    label = String.format(Locale.US, "Buscando seeds… (%d peers · 0 KB/s)", peers);
+                    label = String.format(Locale.US, "Negociando con %d peers P2P…", peers);
                 } else {
                     label = "Buscando peers P2P…";
                 }
                 final boolean stalled = seeds == 0 && speedBytes < 1024.0;
-                final boolean crawling = speedBytes < CRAWL_SPEED_THRESHOLD_BPS;
+                final long stallLimitMs = peers > 0 ? PEER_HANDSHAKE_FAILOVER_MS : DEAD_SWARM_FAILOVER_MS;
+                final boolean crawling = !stalled && speedBytes < CRAWL_SPEED_THRESHOLD_BPS;
                 runOnUiThread(() -> {
                     if (finished) return;
                     boolean stillLoading = loadingOverlay != null && loadingOverlay.getVisibility() == View.VISIBLE;
@@ -1897,27 +2105,48 @@ public class ExoPlayerActivity extends AppCompatActivity {
                     }
                     long now = System.currentTimeMillis();
                     if (stalled) {
+                        crawlSpeedSinceMs = 0L;
                         if (zeroSpeedSinceMs == 0L) {
                             zeroSpeedSinceMs = now;
-                        } else if (now - zeroSpeedSinceMs >= STALL_FAILOVER_MS) {
-                            stopStatusPolling();
-                            hadError = true;
-                            finishWithResult(false, "Sin seeds activos, probando siguiente fuente…");
-                            return;
+                        } else {
+                            long stalledFor = now - zeroSpeedSinceMs;
+                            if (stalledFor >= PREWARM_NEXT_AT_MS && !prewarmedNextFallback) {
+                                prewarmedNextFallback = true;
+                                prewarmNextFallbackCandidate();
+                            }
+                            if (stalledFor >= stallLimitMs) {
+                                if (trySwitchToNextFallback("Sin seeds activos · Cambiando")) {
+                                    return;
+                                }
+                                stopStatusPolling();
+                                hadError = true;
+                                finishWithResult(false, "Sin seeds activos, probando siguiente fuente…");
+                                return;
+                            }
                         }
                     } else {
                         zeroSpeedSinceMs = 0L;
-                    }
-                    if (crawling) {
-                        if (crawlSpeedSinceMs == 0L) {
-                            crawlSpeedSinceMs = now;
-                        } else if (now - crawlSpeedSinceMs >= CRAWL_FAILOVER_MS) {
-                            stopStatusPolling();
-                            hadError = true;
-                            finishWithResult(false, "Fuente muy lenta, probando siguiente…");
+                        if (crawling) {
+                            if (crawlSpeedSinceMs == 0L) {
+                                crawlSpeedSinceMs = now;
+                            } else {
+                                long crawlingFor = now - crawlSpeedSinceMs;
+                                if (crawlingFor >= PREWARM_NEXT_AT_MS && !prewarmedNextFallback) {
+                                    prewarmedNextFallback = true;
+                                    prewarmNextFallbackCandidate();
+                                }
+                                if (crawlingFor >= CRAWL_FAILOVER_MS) {
+                                    if (trySwitchToNextFallback("Fuente lenta · Cambiando")) {
+                                        return;
+                                    }
+                                    stopStatusPolling();
+                                    hadError = true;
+                                    finishWithResult(false, "Fuente muy lenta, probando siguiente…");
+                                }
+                            }
+                        } else {
+                            crawlSpeedSinceMs = 0L;
                         }
-                    } else {
-                        crawlSpeedSinceMs = 0L;
                     }
                 });
             } catch (Exception ignored) {

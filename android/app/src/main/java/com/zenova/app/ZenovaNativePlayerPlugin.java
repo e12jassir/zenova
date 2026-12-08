@@ -13,6 +13,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +41,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
             return;
         }
 
+        String sourceId = call.getString("sourceId");
         String title = call.getString("title", "");
         String subtitleText = call.getString("subtitleText", "");
         String kind = call.getString("kind", "mp4");
@@ -48,6 +50,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         String accentColor = call.getString("accentColor", "#f0a640");
         JSObject headers = call.getObject("headers");
         JSArray subtitles = call.getArray("subtitles");
+        JSArray fallbackSources = call.getArray("fallbackSources");
         Double initialTimeSec = call.getDouble("initialTimeSec", 0.0);
         Boolean hasNextEpisode = call.getBoolean("hasNextEpisode", false);
         String nextEpisodeLabel = call.getString("nextEpisodeLabel", "");
@@ -59,8 +62,10 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         Integer episode = call.getInt("episode", -1);
         Boolean isMovie = call.getBoolean("isMovie", false);
         String torrHash = call.getString("torrHash");
+        Boolean hasExplicitFileIdx = call.getBoolean("hasExplicitFileIdx", false);
 
         Intent intent = new Intent(activity, ExoPlayerActivity.class);
+        intent.putExtra("sourceId", sourceId);
         intent.putExtra("url", url);
         intent.putExtra("title", title);
         intent.putExtra("subtitleText", subtitleText);
@@ -70,6 +75,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         intent.putExtra("accentColor", accentColor != null ? accentColor : "#f0a640");
         intent.putExtra("headersJson", headers != null ? headers.toString() : null);
         intent.putExtra("subtitlesJson", subtitles != null ? subtitles.toString() : null);
+        intent.putExtra("fallbackSourcesJson", fallbackSources != null ? fallbackSources.toString() : null);
         intent.putExtra("initialTimeSec", initialTimeSec != null ? initialTimeSec : 0.0);
         intent.putExtra("hasNextEpisode", hasNextEpisode != null && hasNextEpisode);
         intent.putExtra("nextEpisodeLabel", nextEpisodeLabel != null ? nextEpisodeLabel : "");
@@ -81,6 +87,7 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         intent.putExtra("episode", episode != null ? episode : -1);
         intent.putExtra("isMovie", isMovie != null && isMovie);
         intent.putExtra("torrHash", torrHash);
+        intent.putExtra("hasExplicitFileIdx", hasExplicitFileIdx != null && hasExplicitFileIdx);
 
         playerActive = true;
         try {
@@ -107,6 +114,9 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         boolean openEpisodes = data != null && data.getBooleanExtra("openEpisodes", false);
         boolean nextEpisode = data != null && data.getBooleanExtra("nextEpisode", false);
         String errorMessage = data != null ? data.getStringExtra("errorMessage") : null;
+        String activeSourceId = data != null ? data.getStringExtra("activeSourceId") : null;
+        ArrayList<String> failedIds =
+            data != null ? data.getStringArrayListExtra("failedSourceIds") : null;
 
         JSObject ret = new JSObject();
         ret.put("currentTime", currentTime);
@@ -118,6 +128,16 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         ret.put("nextEpisode", nextEpisode);
         if (errorMessage != null) {
             ret.put("errorMessage", errorMessage);
+        }
+        if (activeSourceId != null) {
+            ret.put("activeSourceId", activeSourceId);
+        }
+        if (failedIds != null && !failedIds.isEmpty()) {
+            JSArray arr = new JSArray();
+            for (String id : failedIds) {
+                arr.put(id);
+            }
+            ret.put("failedSourceIds", arr);
         }
         call.resolve(ret);
     }

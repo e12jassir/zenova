@@ -20,6 +20,149 @@ import type { IStreamResolver, StreamRequest } from "../src/core/streams/types.j
 
 const ID_PATTERN = /^[a-zA-Z0-9:_-]{2,40}$/;
 const MAX_SOURCES = 6;
+const WEB_PROBE_TTL_MS = 30 * 60 * 1000;
+const WEB_PROBE_MAX_CACHE = 400;
+
+interface PlayLatinProbePayload {
+  readonly playlatinClean: boolean | null;
+  readonly sourcesCount: number;
+  readonly versions: readonly string[];
+}
+
+const playlatinProbeCache = new Map<string, { at: number; payload: PlayLatinProbePayload }>();
+
+function extractHtmlAttr(html: string, attr: string): string {
+  const match = new RegExp(`${attr}=["']([^"']+)["']`, "i").exec(html);
+  return match ? match[1] : "";
+}
+
+async function probePlayLatinCleanSource(req: StreamRequest): Promise<PlayLatinProbePayload> {
+  const s = req.season ?? 1;
+  const e = req.episode ?? 1;
+  const key = req.type === "series" ? `${req.imdbId}:${s}:${e}` : req.imdbId;
+  const cached = playlatinProbeCache.get(key);
+  if (cached && Date.now() - cached.at < WEB_PROBE_TTL_MS) {
+    return cached.payload;
+  }
+
+  const encodedId = encodeURIComponent(req.imdbId.trim());
+  const pageUrl =
+    req.type === "series"
+      ? `https://playlatinsrc.co/custom/serial/${encodedId}/${s}/${e}`
+      : `https://playlatinsrc.co/custom/movie/${encodedId}`;
+
+  try {
+    const pageRes = await fetch(pageUrl, {
+      signal: AbortSignal.timeout(3800),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Referer: "https://zenovaplus.vercel.app/",
+      },
+    });
+    if (!pageRes.ok) {
+      const dead: PlayLatinProbePayload = {
+        playlatinClean: pageRes.status === 404 ? false : null,
+        sourcesCount: 0,
+        versions: [],
+      };
+      if (dead.playlatinClean === false) {
+        playlatinProbeCache.set(key, { at: Date.now(), payload: dead });
+      }
+      return dead;
+    }
+
+    const html = await pageRes.text();
+    const token = extractHtmlAttr(html, "data-resolve-token");
+    if (!token) {
+      const noToken: PlayLatinProbePayload = {
+        playlatinClean: /unlimplay\.com/i.test(html) ? false : null,
+        sourcesCount: 0,
+        versions: [],
+      };
+      return noToken;
+    }
+
+    const rawCookies =
+      typeof pageRes.headers.getSetCookie === "function"
+        ? pageRes.headers
+            .getSetCookie()
+            .map((c) => c.split(";")[0])
+            .join("; ")
+        : (pageRes.headers.get("set-cookie") ?? "").split(";")[0];
+
+    const resolveBody = {
+      type: extractHtmlAttr(html, "data-type") || (req.type === "series" ? "tv" : "movie"),
+      id: extractHtmlAttr(html, "data-id") || req.imdbId,
+      season: extractHtmlAttr(html, "data-season") || (req.type === "series" ? String(s) : null),
+      episode: extractHtmlAttr(html, "data-episode") || (req.type === "series" ? String(e) : null),
+      mode: extractHtmlAttr(html, "data-mode") || "custom",
+      token,
+    };
+
+    const resolveRes = await fetch("https://playlatinsrc.co/api/resolve", {
+      method: "POST",
+      signal: AbortSignal.timeout(3800),
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Referer: pageUrl,
+        Origin: "https://playlatinsrc.co",
+        ...(rawCookies ? { Cookie: rawCookies } : {}),
+      },
+      body: JSON.stringify(resolveBody),
+    });
+
+    if (resolveRes.status === 404) {
+      const notCarried: PlayLatinProbePayload = {
+        playlatinClean: false,
+        sourcesCount: 0,
+        versions: [],
+      };
+      if (playlatinProbeCache.size >= WEB_PROBE_MAX_CACHE) {
+        const oldest = playlatinProbeCache.keys().next().value;
+        if (oldest) playlatinProbeCache.delete(oldest);
+      }
+      playlatinProbeCache.set(key, { at: Date.now(), payload: notCarried });
+      return notCarried;
+    }
+
+    if (!resolveRes.ok) {
+      return { playlatinClean: null, sourcesCount: 0, versions: [] };
+    }
+
+    const data = (await resolveRes.json()) as {
+      ok?: boolean;
+      sources?: Array<{ url?: string; version?: string }>;
+    };
+    const rawSources = Array.isArray(data?.sources) ? data.sources : [];
+    const cleanSources = rawSources.filter(
+      (src) => typeof src?.url === "string" && src.url.length > 0 && !/unlimplay\.com/i.test(src.url),
+    );
+    const versions = [
+      ...new Set(
+        cleanSources
+          .map((src) => (typeof src.version === "string" ? src.version.toLowerCase() : "latino"))
+          .filter(Boolean),
+      ),
+    ];
+
+    const payload: PlayLatinProbePayload = {
+      playlatinClean: Boolean(data?.ok) && cleanSources.length > 0,
+      sourcesCount: cleanSources.length,
+      versions,
+    };
+    if (playlatinProbeCache.size >= WEB_PROBE_MAX_CACHE) {
+      const oldest = playlatinProbeCache.keys().next().value;
+      if (oldest) playlatinProbeCache.delete(oldest);
+    }
+    playlatinProbeCache.set(key, { at: Date.now(), payload });
+    return payload;
+  } catch {
+    return { playlatinClean: null, sourcesCount: 0, versions: [] };
+  }
+}
 
 const buildManager = (): StreamManager => {
   // Archive sirve películas de dominio público: es el resolver real, siempre activo.
@@ -64,6 +207,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const request = parseRequest(req.query);
   if (!request) {
     return res.status(400).json({ error: "Parámetros inválidos: se requiere `imdb`." });
+  }
+
+  if (req.query.webProbe === "1") {
+    const probe = await probePlayLatinCleanSource(request);
+    res.setHeader(
+      "Cache-Control",
+      probe.playlatinClean === null
+        ? "public, s-maxage=60, stale-while-revalidate=120"
+        : "public, s-maxage=1800, stale-while-revalidate=7200",
+    );
+    return res.status(200).json(probe);
   }
 
   try {

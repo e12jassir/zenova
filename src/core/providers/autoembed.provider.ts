@@ -12,10 +12,10 @@ import {
 /** AutoEmbed: Multi-audio (Latino / Castellano / English). Rejects sandboxed iframes upstream. */
 export class AutoEmbedProvider implements IVideoProviderStrategy {
   readonly id = 'autoembed';
-  readonly name = 'Opción 5: AutoEmbed (Multi · Compat)';
-  readonly shortName = 'Opción 5';
-  readonly audioHint = 'Multi · Latino';
-  readonly priority = 5;
+  readonly name = 'Opción 2: Multi-Audio HD (Latino / Inglés)';
+  readonly shortName = 'Multi-Audio HD';
+  readonly audioHint = 'Multi · Español';
+  readonly priority = 2;
   readonly requiresCompatMode = true;
 
   canHandle(request: PlaybackRequest): boolean {

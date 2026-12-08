@@ -24,6 +24,7 @@ import { hover } from "../lib/hover";
 import { maturity, MATURITY_HINT } from "../lib/maturity";
 import { isNativeApp } from "../lib/api";
 import { prefetchHybridStreams } from "../lib/native-stream";
+import { prefetchWebPlayback } from "../lib/web-probe";
 import { navigate } from "../lib/router";
 import { resolveSeriesResumePointer } from "../lib/series";
 import { actions, useProfileData } from "../lib/store";
@@ -132,14 +133,18 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
     [isSeries, episodes, progress, data.watchedEpisodes, item.id],
   );
 
-  // Silent stream-link prefetch 350ms after opening details so Play starts immediately on native Android
+  // Silent stream-link / clean-embed prefetch 120ms after opening details so Play starts in 0ms
   useEffect(() => {
-    if (!isNativeApp() || upcoming || paused) return;
+    if (upcoming || paused) return;
     if (isSeries && !resume) return;
     const pointer = isSeries && resume ? resume.pointer : undefined;
     const t = window.setTimeout(() => {
-      prefetchHybridStreams(item, pointer);
-    }, 350);
+      if (isNativeApp()) {
+        prefetchHybridStreams(item, pointer);
+      } else {
+        prefetchWebPlayback(item, pointer);
+      }
+    }, 120);
     return () => window.clearTimeout(t);
   }, [item, isSeries, resume?.pointer.season, resume?.pointer.episode, upcoming, paused]);
 
@@ -184,10 +189,10 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         radius={24}
         pad={0}
         className="max-sm:rounded-none max-sm:border-0 max-sm:p-0"
-        coreClassName="max-sm:rounded-none"
+        coreClassName="bezel-core-scroll max-sm:rounded-none"
       >
         {/* Media header */}
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-ink sm:aspect-[16/8.4]">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-[24px] bg-ink max-sm:rounded-none sm:aspect-[16/8.4]">
           <div
             className={cx(
               "absolute inset-0 transition-opacity duration-500",
@@ -241,9 +246,13 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
                 transformOrigin: "left bottom",
                 transform: playing ? "scale(0.86)" : "scale(1)",
               }}
-              className="mb-4 h-18 w-[min(360px,70vw)] transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] sm:mb-5 sm:h-24"
+              className="mb-4 flex h-18 w-[min(380px,74vw)] items-end transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] sm:mb-5 sm:h-24"
             >
-              <TitleLogo item={item} className="size-full" textClassName="text-3xl sm:text-5xl" />
+              <TitleLogo
+                item={item}
+                className="max-h-full max-w-full"
+                textClassName="text-2xl sm:text-4xl"
+              />
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               {upcoming ? (
@@ -425,7 +434,7 @@ function Content({ item: base, paused }: { item: MediaItem; paused: boolean }) {
         </div>
 
         {/* Tabs */}
-        <div className="material-thick sticky top-0 z-10 border-b border-white/[0.06] px-5 shadow-none sm:px-10">
+        <div className="sticky top-0 z-20 border-b border-white/[0.07] bg-raised/92 px-5 backdrop-blur-2xl sm:px-10">
           <div className="flex gap-6">
             {tabs.map((t) => (
               <button
@@ -607,17 +616,26 @@ function Episodes({
                 {ep.episode}
               </span>
               <button
+                type="button"
                 disabled={future}
                 onClick={() => ui.play(item, { season: ep.season, episode: ep.episode })}
-                className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-surface sm:w-40"
+                className="card-frame relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-surface sm:w-40"
                 aria-label={`Reproducir episodio ${ep.episode}`}
               >
-                {ep.thumbnail && (
-                  <SmartImage
-                    src={ep.thumbnail}
-                    alt=""
-                    className="absolute inset-0 size-full object-cover"
-                  />
+                <SmartImage
+                  src={ep.thumbnail || item.background}
+                  fallbackSrc={item.background || item.poster}
+                  slot="card-landscape"
+                  alt=""
+                  className={cx(
+                    "absolute inset-0 size-full object-cover",
+                    !ep.thumbnail && "opacity-70",
+                  )}
+                />
+                {!ep.thumbnail && (
+                  <span className="numeric pointer-events-none absolute top-1.5 left-1.5 rounded-[5px] bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white/85 backdrop-blur-sm">
+                    E{ep.episode}
+                  </span>
                 )}
                 {!future && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition group-hover/ep:opacity-100">
@@ -704,17 +722,24 @@ function Similar({ item }: { item: MediaItem }) {
                   className="group/sim overflow-hidden rounded-xl bg-surface refract transition hover:ring-white/20"
                 >
                   <button
-                    className="relative block aspect-video w-full overflow-hidden"
+                    type="button"
+                    className="relative block aspect-video w-full overflow-hidden text-left"
                     onClick={() => ui.openDetails(s)}
                   >
                     <SmartImage
                       src={s.background}
+                      fallbackSrc={s.poster || s.posterFallback}
+                      slot="card-landscape"
                       alt=""
-                      className="absolute inset-0 size-full object-cover transition-transform duration-700 group-hover/sim:scale-105"
+                      className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-[var(--ease-glide)] group-hover/sim:scale-105"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
-                    <div className="absolute bottom-2 left-3 h-[40%] w-[60%]">
-                      <TitleLogo item={s} className="size-full" textClassName="text-lg" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 flex h-[40%] w-[66%] items-end">
+                      <TitleLogo
+                        item={s}
+                        className="max-h-full max-w-full"
+                        textClassName="text-base sm:text-lg"
+                      />
                     </div>
                     <span className="absolute top-2 right-2 material rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium">
                       {s.year}

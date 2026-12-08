@@ -530,10 +530,10 @@ function WebEmbedServersBody({
 
             <button
               type="button"
-              onClick={() => onSwitchProvider("vidsrc_to")}
+              onClick={() => onSwitchProvider("autoembed")}
               className={cx(
                 "flex items-center gap-3 rounded-2xl p-3.5 text-left transition active:scale-[0.98]",
-                providerId === "vidsrc_to"
+                providerId === "autoembed"
                   ? "bg-fg text-ink"
                   : "bg-white/[0.05] text-fg hover:bg-white/[0.09]",
               )}
@@ -541,7 +541,7 @@ function WebEmbedServersBody({
               <span
                 className={cx(
                   "flex size-9 shrink-0 items-center justify-center rounded-xl",
-                  providerId === "vidsrc_to" ? "bg-ink/10 text-ink" : "bg-white/[0.08] text-fg/80",
+                  providerId === "autoembed" ? "bg-ink/10 text-ink" : "bg-white/[0.08] text-fg/80",
                 )}
               >
                 <Globe className="size-4" />
@@ -551,7 +551,7 @@ function WebEmbedServersBody({
                 <div
                   className={cx(
                     "text-xs",
-                    providerId === "vidsrc_to" ? "text-ink/70" : "text-muted",
+                    providerId === "autoembed" ? "text-ink/70" : "text-muted",
                   )}
                 >
                   Carga rápida y subtítulos

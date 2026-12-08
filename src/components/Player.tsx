@@ -280,13 +280,17 @@ function PlayerView({
   }, [streams.playableCandidates, activeSource?.id, selectedSourceId, failedSet]);
 
   const handleSourceError = useCallback(
-    (sourceId: string) => {
+    (sourceIdOrList: string | readonly string[]) => {
+      const incoming = Array.isArray(sourceIdOrList) ? sourceIdOrList : [sourceIdOrList];
       const nextFailed = new Set(failedSourceIds);
-      nextFailed.add(sourceId);
-      setFailedSourceIds((prev) => (prev.includes(sourceId) ? prev : [...prev, sourceId]));
+      for (const id of incoming) {
+        if (id) nextFailed.add(id);
+      }
+      setFailedSourceIds([...nextFailed]);
 
+      const lastId = incoming[incoming.length - 1] ?? "";
       const playable = streams.playableCandidates;
-      const startIdx = playable.findIndex((c) => c.id === sourceId);
+      const startIdx = playable.findIndex((c) => c.id === lastId);
       let next: PlayableStreamCandidate | undefined;
 
       for (let offset = 1; offset <= playable.length; offset++) {

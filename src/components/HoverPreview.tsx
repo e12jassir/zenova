@@ -12,6 +12,7 @@ import { actions, useProfileData } from "../lib/store";
 import { matchScore, useAffinities } from "../lib/taste";
 import { ui } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
+import { prefetchWebPlayback } from "../lib/web-probe";
 import { Bezel } from "./Bezel";
 import { IconButton } from "./Buttons";
 import { RateButton } from "./RateButton";
@@ -56,6 +57,14 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
   const trailer = item.trailers[0];
 
   useEffect(() => {
+    const pointer =
+      item.type === "series"
+        ? { season: progress?.season ?? 1, episode: progress?.episode ?? 1 }
+        : undefined;
+    prefetchWebPlayback(item, pointer);
+  }, [item.id, item.type, progress?.season, progress?.episode, item]);
+
+  useEffect(() => {
     if (!autoplayPreviews || !trailer) return;
     const t = window.setTimeout(() => setVideoOn(true), 900);
     return () => window.clearTimeout(t);
@@ -79,20 +88,25 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
     <motion.div
       onMouseEnter={() => hover.keep()}
       onMouseLeave={() => hover.cancel()}
-      initial={{ opacity: 0, scale: scaleFrom, y: 8 }}
+      initial={{ opacity: 0, scale: Math.max(0.88, scaleFrom), y: 6 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{
         opacity: 0,
-        scale: scaleFrom * 1.04,
-        transition: { duration: 0.22, ease: EASE_GLIDE },
+        scale: 0.96,
+        transition: { duration: 0.16, ease: EASE_GLIDE },
       }}
-      transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}
+      transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
       style={{ left, top, width, transformOrigin: "center 32%" }}
-      className="fixed z-[60] shadow-[0_40px_90px_-24px_rgba(0,0,0,0.95)]"
+      className="fixed z-[60] shadow-[0_40px_90px_-20px_rgba(0,0,0,0.96)]"
     >
-      <Bezel radius={22} pad={4} className="glass">
+      <Bezel
+        radius={22}
+        pad={0}
+        className="bg-raised/96 backdrop-blur-2xl shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12),inset_0_1px_0_rgb(255_255_255/0.08)]"
+      >
         <button
-          className="relative block aspect-video w-full overflow-hidden bg-surface"
+          type="button"
+          className="relative block aspect-video w-full overflow-hidden bg-surface text-left"
           onClick={() => {
             hover.close();
             ui.openDetails(item);
@@ -101,12 +115,14 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
         >
           <SmartImage
             src={item.background}
+            fallbackSrc={item.poster || item.posterFallback}
+            slot="card-landscape"
             alt=""
             className="absolute inset-0 size-full object-cover"
           />
           {videoOn && trailer && (
             <div
-              className="absolute inset-0 transition-opacity duration-700"
+              className="absolute inset-0 transition-opacity duration-500"
               style={{ opacity: playing ? 1 : 0 }}
             >
               <YouTubeBackdrop
@@ -119,9 +135,9 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
               />
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-raised via-raised/40 to-transparent" />
-          <div className="absolute bottom-3 left-4 h-[34%] w-[58%]">
-            <TitleLogo item={item} className="size-full" textClassName="text-2xl" />
+          <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-raised via-raised/45 to-transparent" />
+          <div className="absolute bottom-3 left-4 flex h-[36%] w-[64%] items-end">
+            <TitleLogo item={item} className="max-h-full max-w-full" textClassName="text-xl" />
           </div>
         </button>
         {playing && (
@@ -136,15 +152,7 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
           </div>
         )}
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{
-            opacity: 1,
-            y: 0,
-            transition: { delay: 0.12, duration: 0.45, ease: EASE_GLIDE },
-          }}
-          className="space-y-3 px-4 pt-3 pb-4"
-        >
+        <div className="space-y-3 px-4 pt-3 pb-4">
           <div className="flex items-center gap-2">
             <motion.button
               whileTap={{ scale: 0.95 }}
@@ -222,10 +230,10 @@ function Panel({ item: baseItem, rect }: { item: MediaItem; rect: DOMRect }) {
               </span>
             </div>
           )}
-          <p className="text-[13px] text-muted">
+          <p className="truncate text-[13px] text-muted">
             {item.genres.slice(0, 3).map(genreLabel).join("  ·  ")}
           </p>
-        </motion.div>
+        </div>
       </Bezel>
     </motion.div>
   );

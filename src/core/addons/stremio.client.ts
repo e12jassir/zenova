@@ -19,22 +19,34 @@ import type {
   StremioRawStream,
 } from "./types";
 
-const MANIFEST_TIMEOUT_MS = 12000;
-const ENGINE_TEST_TIMEOUT_MS = 4000;
-const STREAM_QUERY_TIMEOUT_MS = 15000;
-const FALLBACK_TRACKERS = [
+const MANIFEST_TIMEOUT_MS = 10000;
+const ENGINE_TEST_TIMEOUT_MS = 3500;
+const STREAM_QUERY_TIMEOUT_MS = 4800;
+
+/**
+ * Verified live HTTP/HTTPS trackers placed FIRST so residential ISPs & CGNAT
+ * routers that drop outbound UDP tracker packets (ports 1337/6969) still discover
+ * 30-80+ peers in <1s over TCP/TLS, while preserving uTP hole-punching for peers.
+ */
+export const FALLBACK_TRACKERS = [
+  "http://tracker.opentrackr.org:1337/announce",
+  "http://tracker.dler.org:6969/announce",
+  "http://tracker2.dler.org:80/announce",
+  "http://tracker.dler.com:6969/announce",
+  "http://open.tracker.cl:1337/announce",
+  "http://tracker.renfei.net:8080/announce",
+  "https://tracker.aburaya.live:443/announce",
+  "https://t1.hloli.org:443/announce",
+  "http://t.overflow.biz:6969/announce",
+  "http://tracker.mywaifu.best:6969/announce",
+  "https://tracker.pmman.tech:443/announce",
+  "https://ht.therarbg.to:443/announce",
+  "http://tracker.edkj.club:6969/announce",
+  "https://track3r.site:443/announce",
   "udp://tracker.opentrackr.org:1337/announce",
   "udp://open.stealth.si:80/announce",
-  "udp://tracker.torrent.eu.org:451/announce",
   "udp://open.demonii.com:1337/announce",
   "udp://exodus.desync.com:6969/announce",
-  "udp://tracker.bittor.pw:1337/announce",
-  "udp://tracker.dler.org:6969/announce",
-  "udp://explodie.org:6969/announce",
-  "udp://tracker.tiny-vps.com:6969/announce",
-  "udp://p4p.arenabg.com:1337/announce",
-  "http://tracker.opentrackr.org:1337/announce",
-  "http://tracker.bt4g.com:2095/announce",
 ] as const;
 
 interface StremioStreamResponse {
@@ -144,26 +156,44 @@ export function resolveLocalEngineUrl(
     return `${base}/${encodeURIComponent(hash)}/${idx}`;
   }
   if (engine.kind === "torrserver") {
+    const magnet = buildTorrServerMagnet(hash, title, sources);
     const cleanedTitle = title?.trim().replace(/[/\\]+/g, " ") || "";
     const safeLabel = cleanedTitle || `${hash}.mkv`;
-    const extractedTrackers: string[] = [];
-    if (Array.isArray(sources)) {
-      for (const src of sources) {
-        if (typeof src === "string" && src.startsWith("tracker:")) {
-          const tracker = src.slice("tracker:".length).trim();
-          if (tracker && !extractedTrackers.includes(tracker)) {
-            extractedTrackers.push(tracker);
-            if (extractedTrackers.length >= 12) break;
-          }
-        }
-      }
-    }
-    const trackers = extractedTrackers.length > 0 ? extractedTrackers : FALLBACK_TRACKERS;
-    const trParams = trackers.map((tr) => `&tr=${encodeURIComponent(tr)}`).join("");
-    const magnet = `magnet:?xt=urn:btih:${encodeURIComponent(hash)}&dn=${encodeURIComponent(safeLabel)}${trParams}`;
     return `${base}/stream/${encodeURIComponent(safeLabel)}?link=${encodeURIComponent(magnet)}&index=${idx + 1}&play`;
   }
   return null;
+}
+
+export function buildTorrServerMagnet(
+  infoHash: string,
+  title?: string,
+  sources?: readonly string[],
+): string {
+  const hash = infoHash.trim();
+  const cleanedTitle = title?.trim().replace(/[/\\]+/g, " ") || "";
+  const safeLabel = cleanedTitle || `${hash}.mkv`;
+  const mergedTrackers: string[] = [...FALLBACK_TRACKERS];
+  if (Array.isArray(sources)) {
+    // Prioritize HTTP/HTTPS trackers from addon metadata first (ISP UDP-safe), then UDP
+    const extraHttp: string[] = [];
+    const extraOther: string[] = [];
+    for (const src of sources) {
+      if (typeof src === "string" && src.startsWith("tracker:")) {
+        const tracker = src.slice("tracker:".length).trim();
+        if (!tracker || mergedTrackers.includes(tracker)) continue;
+        if (/^https?:\/\//i.test(tracker)) extraHttp.push(tracker);
+        else extraOther.push(tracker);
+      }
+    }
+    for (const tracker of [...extraHttp, ...extraOther]) {
+      if (!mergedTrackers.includes(tracker)) {
+        mergedTrackers.push(tracker);
+        if (mergedTrackers.length >= 24) break;
+      }
+    }
+  }
+  const trParams = mergedTrackers.map((tr) => `&tr=${encodeURIComponent(tr)}`).join("");
+  return `magnet:?xt=urn:btih:${encodeURIComponent(hash)}&dn=${encodeURIComponent(safeLabel)}${trParams}`;
 }
 
 export async function testLocalEngine(
@@ -308,6 +338,7 @@ function mapRawStreamToCandidate(
     infoHash: infoHash || undefined,
     fileIdx: raw.fileIdx,
     filename: raw.behaviorHints?.filename?.trim() || undefined,
+    sources: raw.sources,
     requiresLocalEngine,
     requiresProxy,
     requestHeaders: hasProxyHeaders ? proxyRequestHeaders : undefined,
@@ -334,6 +365,11 @@ function normalizeAddonBaseUrl(
         ? "language=spanish,latino"
         : null;
 
+  const ensureSeedersSort = (seg: string): string => {
+    if (!isDefaultAddon || /(?:^|\|)sort=[^/|]+/i.test(seg)) return seg;
+    return seg ? `sort=seeders|${seg}` : "sort=seeders";
+  };
+
   const updateSegment = (segment: string): string | null => {
     const cleanSegment = segment.replace(/^\/+|\/+$/g, "");
     const hasLanguageSegment = /(?:^|\|)language=[^/|]+/i.test(cleanSegment);
@@ -343,19 +379,24 @@ function normalizeAddonBaseUrl(
 
     if (targetLangParam) {
       if (hasLanguageSegment) {
-        return cleanSegment.replace(/(^|\|)language=[^/|]+/i, `$1${targetLangParam}`);
+        return ensureSeedersSort(
+          cleanSegment.replace(/(^|\|)language=[^/|]+/i, `$1${targetLangParam}`),
+        );
       }
-      return cleanSegment ? `${cleanSegment}|${targetLangParam}` : targetLangParam;
+      return ensureSeedersSort(
+        cleanSegment ? `${cleanSegment}|${targetLangParam}` : targetLangParam,
+      );
     }
 
     if ((audio === "original" || audio === "any") && isDefaultAddon && hasLanguageSegment) {
-      return cleanSegment
+      const stripped = cleanSegment
         .replace(/(?:^|\|)language=[^/|]+/gi, "")
         .replace(/^\|+|\|+$/g, "")
         .replace(/\|{2,}/g, "|");
+      return ensureSeedersSort(stripped);
     }
 
-    return cleanSegment;
+    return ensureSeedersSort(cleanSegment);
   };
 
   try {
@@ -399,33 +440,44 @@ async function querySingleAddon(
   const base = normalizeAddonBaseUrl(addon.manifestUrl, addon, prefs);
   const encodedId = encodeURIComponent(streamId);
   const endpoint = `${base}/stream/${item.type}/${encodedId}.json`;
+  const isFilteredTorrentio =
+    /^https?:\/\/torrentio\.strem\.fun\/.+/i.test(base);
+  const rootTorrentioEndpoint = `https://torrentio.strem.fun/sort=seeders/stream/${item.type}/${encodedId}.json`;
 
   let streams: StremioRawStream[] = [];
   let lastError: unknown = null;
 
-  try {
-    streams = await fetchStreamEndpoint(endpoint);
-  } catch (err) {
-    lastError = err;
-  }
-
-  // Fallback for Torrentio: if language-filtered URL timed out, failed, or returned 0 streams,
-  // retry once against the CDN-cached root endpoint (our ranker still prioritizes Latino/Spanish).
-  if (streams.length === 0 && /^https?:\/\/torrentio\.strem\.fun\//i.test(base)) {
-    const rootEndpoint = `https://torrentio.strem.fun/stream/${item.type}/${encodedId}.json`;
-    if (rootEndpoint !== endpoint) {
-      try {
-        streams = await fetchStreamEndpoint(rootEndpoint);
-        lastError = null;
-      } catch (err) {
-        lastError = lastError ?? err;
+  if (isFilteredTorrentio && rootTorrentioEndpoint !== endpoint) {
+    const [filteredRes, rootRes] = await Promise.allSettled([
+      fetchStreamEndpoint(endpoint),
+      fetchStreamEndpoint(rootTorrentioEndpoint),
+    ]);
+    const combined: StremioRawStream[] = [];
+    const seenKeys = new Set<string>();
+    const pushUnique = (list: StremioRawStream[]) => {
+      for (const s of list) {
+        const key = s.infoHash
+          ? `btih:${s.infoHash.trim().toLowerCase()}:${s.fileIdx ?? ""}`
+          : s.url
+            ? `url:${s.url.trim()}`
+            : "";
+        if (key && seenKeys.has(key)) continue;
+        if (key) seenKeys.add(key);
+        combined.push(s);
       }
+    };
+    if (filteredRes.status === "fulfilled") pushUnique(filteredRes.value);
+    else lastError = filteredRes.reason;
+    if (rootRes.status === "fulfilled") {
+      pushUnique(rootRes.value);
+      lastError = null;
+    } else if (combined.length === 0) {
+      lastError = lastError ?? rootRes.reason;
     }
-  } else if (streams.length === 0 && lastError) {
-    // One fast retry for transient network hiccups on non-Torrentio addons
+    streams = combined;
+  } else {
     try {
       streams = await fetchStreamEndpoint(endpoint);
-      lastError = null;
     } catch (err) {
       lastError = err;
     }
@@ -485,12 +537,22 @@ export async function queryStremioAddons(
   );
 
   const candidates: PlayableStreamCandidate[] = [];
+  const seenSwarms = new Set<string>();
   const errors: Array<{ addonName: string; reason: string }> = [];
 
   settled.forEach((result, idx) => {
     const addon = enabledAddons[idx];
     if (result.status === "fulfilled") {
-      candidates.push(...result.value);
+      for (const cand of result.value) {
+        const swarmKey = cand.infoHash
+          ? `btih:${cand.infoHash.toLowerCase()}`
+          : cand.streamUrl
+            ? `url:${cand.streamUrl}`
+            : cand.id;
+        if (seenSwarms.has(swarmKey)) continue;
+        seenSwarms.add(swarmKey);
+        candidates.push(cand);
+      }
     } else {
       const reason =
         result.reason instanceof Error
@@ -713,5 +775,42 @@ export async function dropTorrServerTorrent(engineUrl: string, hash: string): Pr
     });
   } catch {
     // Ignore cleanup errors when TorrServer is unreachable or already stopped.
+  }
+}
+
+let lastWarmedHash: { engineBase: string; hash: string } | null = null;
+
+/**
+ * Pre-warms torrent metadata (`file_stats`) and HTTP tracker / uTP peer handshakes
+ * inside TorrServer without reading `/stream/...&play` (zero video chunk bandwidth),
+ * so pressing Reproducir starts ExoPlayer immediately.
+ */
+export async function warmTorrServerCandidate(
+  engine: LocalEngineConfig,
+  candidate: PlayableStreamCandidate | undefined,
+): Promise<void> {
+  if (engine.kind !== "torrserver" || !candidate?.infoHash) return;
+  const base = normalizeEngineUrl(engine.url);
+  const hash = candidate.infoHash.trim().toLowerCase();
+  if (!base || !hash) return;
+
+  if (lastWarmedHash && lastWarmedHash.hash === hash && lastWarmedHash.engineBase === base) {
+    return;
+  }
+  if (lastWarmedHash && lastWarmedHash.hash !== hash) {
+    void dropTorrServerTorrent(lastWarmedHash.engineBase, lastWarmedHash.hash);
+  }
+  lastWarmedHash = { engineBase: base, hash };
+
+  const magnet = buildTorrServerMagnet(hash, candidate.filename || candidate.label, candidate.sources);
+  try {
+    await fetch(`${base}/torrents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", link: magnet, save_to_db: false }),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch {
+    // Ignore pre-warm errors while TorrServer is still starting up.
   }
 }

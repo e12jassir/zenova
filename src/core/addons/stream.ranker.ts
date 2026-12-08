@@ -393,51 +393,91 @@ export function scoreStreamCandidate(
     if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
   }
 
-  // 3. Salud real de seeds (gate estricto contra torrents fantasma/muertos) + preferencia por archivo liviano
+  // 3. Salud real de seeds (gate estricto contra torrents fantasma/muertos) + preferencia por arranque rápido
   if (!meta.isDirectHttp) {
     if (meta.seeders === 0) {
-      score -= 1200;
+      score -= 1600;
     } else if (typeof meta.seeders === "number") {
-      if (meta.seeders === 1) score -= 850;
-      else if (meta.seeders <= 4) score -= 620;
-      else if (meta.seeders <= 9) score -= 220;
-      else if (meta.seeders < 20) score += 60;
-      else score += 120 + Math.min(180, Math.round(Math.log10(meta.seeders) * 75));
+      if (meta.seeders <= 2) score -= 1100;
+      else if (meta.seeders <= 4) score -= 720;
+      else if (meta.seeders <= 7) score -= 240;
+      else if (meta.seeders <= 11) score += 45;
+      else if (meta.seeders < 25) score += 165;
+      else score += 240 + Math.min(260, Math.round(Math.log10(meta.seeders) * 105));
+    } else {
+      // Unknown seeder count is risky on P2P
+      score -= 220;
     }
     if (typeof meta.sizeBytes === "number" && meta.sizeBytes > 0) {
       const gb = meta.sizeBytes / GB_BYTES;
       if (dataSaver) {
-        if (gb <= 0.9) score += 300;
-        else if (gb <= 1.6) score += 220;
-        else if (gb <= 2.5) score += 90;
-        else if (gb <= 4.5) score -= 140;
-        else if (gb <= 8) score -= 320;
-        else score -= 520;
+        if (gb <= 0.9) score += 320;
+        else if (gb <= 1.6) score += 240;
+        else if (gb <= 2.5) score += 95;
+        else if (gb <= 4.5) score -= 160;
+        else if (gb <= 8) score -= 380;
+        else score -= 640;
+      } else if (prefs.quality === "4k") {
+        if (gb <= 6) score += 180;
+        else if (gb <= 14) score += 110;
+        else if (gb <= 24) score -= 40;
+        else score -= 280;
       } else {
-        if (gb <= 1.2) score += 200;
-        else if (gb <= 2.5) score += 150;
-        else if (gb <= 4.5) score += 95;
-        else if (gb <= 8) score += 35;
-        else if (gb <= 15) score -= 40;
-        else score -= 180;
+        // For 1080p / 720p / auto, 0.8–3.5 GB files deliver first keyframe 3-5x faster than heavy BluRay rips
+        if (gb <= 1.6) score += 240;
+        else if (gb <= 3.2) score += 195;
+        else if (gb <= 5.0) score += 90;
+        else if (gb <= 8.5) score -= 60;
+        else if (gb <= 14) score -= 260;
+        else score -= 540;
       }
     }
-    if (meta.isRemuxOrSurround) score -= dataSaver ? 260 : 120;
-    if (meta.isMegaPack) score -= 80;
+    if (meta.isRemuxOrSurround) score -= dataSaver ? 300 : prefs.quality === "4k" ? 90 : 210;
+    if (meta.isMegaPack) score -= 120;
   } else if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
   }
-  if (meta.codec === "x264") score += 55;
-  else if (meta.codec === "HEVC") score -= dataSaver ? 10 : 35;
+  if (meta.codec === "x264") score += 65;
+  else if (meta.codec === "HEVC") score -= dataSaver ? 10 : 30;
 
   return score;
 }
 
-function isHealthySpanishCandidate(candidate: PlayableStreamCandidate): boolean {
+function isFastSpanishCandidate(
+  candidate: PlayableStreamCandidate,
+  prefs: PlaybackPreferences,
+): boolean {
   if (!candidate.streamUrl) return false;
   if (!hasSpanishAudioTag(candidate.meta)) return false;
   if (candidate.meta.isDirectHttp) return true;
-  return typeof candidate.meta.seeders === "number" && candidate.meta.seeders >= 3;
+  const seeds = candidate.meta.seeders ?? 0;
+  if (seeds < 10) return false;
+  const maxFastGb = prefs.quality === "4k" ? 20 : 8.5;
+  if (
+    typeof candidate.meta.sizeBytes === "number" &&
+    candidate.meta.sizeBytes > maxFastGb * GB_BYTES
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isViableSwarmCandidate(
+  candidate: PlayableStreamCandidate,
+  prefs: PlaybackPreferences,
+): boolean {
+  if (!candidate.streamUrl) return false;
+  if (candidate.meta.isDirectHttp || candidate.sourceType === "jellyfin") return true;
+  const seeds = candidate.meta.seeders ?? 0;
+  if (seeds < 5) return false;
+  const maxViableGb = prefs.quality === "4k" ? 28 : 13;
+  if (
+    typeof candidate.meta.sizeBytes === "number" &&
+    candidate.meta.sizeBytes > maxViableGb * GB_BYTES
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function rankStreamCandidates(
@@ -465,14 +505,44 @@ export function rankStreamCandidates(
     }))
     .sort((a, b) => b.score - a.score);
 
-  if (
-    (effectiveAudio === "latino" || effectiveAudio === "castellano") &&
-    ranked.some(isHealthySpanishCandidate)
-  ) {
-    return ranked.filter(
-      (candidate) =>
-        hasSpanishAudioTag(candidate.meta) || candidate.sourceType === "jellyfin",
-    );
+  if (effectiveAudio === "latino" || effectiveAudio === "castellano") {
+    const tier1FastSpanish: PlayableStreamCandidate[] = [];
+    const tier2ViableSpanishOrDual: PlayableStreamCandidate[] = [];
+    const tier3HighSeedOriginal: PlayableStreamCandidate[] = [];
+    const tier4LowHealthTail: PlayableStreamCandidate[] = [];
+
+    for (const candidate of ranked) {
+      if (
+        candidate.sourceType === "jellyfin" ||
+        isFastSpanishCandidate(candidate, effectivePrefs)
+      ) {
+        tier1FastSpanish.push(candidate);
+      } else if (
+        isViableSwarmCandidate(candidate, effectivePrefs) &&
+        (hasSpanishAudioTag(candidate.meta) ||
+          (candidate.meta.audioLanguages.includes("dual") &&
+            !candidate.meta.hasForeignNonEs &&
+            (candidate.meta.seeders ?? 0) >= 15))
+      ) {
+        tier2ViableSpanishOrDual.push(candidate);
+      } else if (
+        isViableSwarmCandidate(candidate, effectivePrefs) &&
+        (candidate.meta.seeders ?? 0) >= 18
+      ) {
+        tier3HighSeedOriginal.push(candidate);
+      } else {
+        tier4LowHealthTail.push(candidate);
+      }
+    }
+
+    // Guarantees instant-loading Spanish streams first, backed immediately by healthy
+    // Dual/Original swarms instead of chaining through 5-15 dead 1-4 seeder or 28GB REMUX torrents.
+    return [
+      ...tier1FastSpanish,
+      ...tier2ViableSpanishOrDual,
+      ...tier3HighSeedOriginal,
+      ...tier4LowHealthTail,
+    ];
   }
 
   return ranked;

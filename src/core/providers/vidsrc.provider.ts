@@ -15,10 +15,10 @@ import {
  */
 export class VidSrcMeProvider implements IVideoProviderStrategy {
   readonly id = 'vidsrc_me';
-  readonly name = 'Opción 2: Directo (HD · Compat)';
-  readonly shortName = 'Opción 2';
+  readonly name = 'Opción 3: Directo Rápido (HD · Sub)';
+  readonly shortName = 'Directo HD';
   readonly audioHint = 'Directo · Sub';
-  readonly priority = 2;
+  readonly priority = 3;
   readonly requiresCompatMode = true;
 
   canHandle(request: PlaybackRequest): boolean {
@@ -31,6 +31,37 @@ export class VidSrcMeProvider implements IVideoProviderStrategy {
       request.type === 'series'
         ? `https://vidsrc.sh/embed/tv/${imdbId}/${seasonOf(request)}/${episodeOf(request)}`
         : `https://vidsrc.sh/embed/movie/${imdbId}`;
+
+    return {
+      providerId: this.id,
+      providerName: this.name,
+      audioHint: this.audioHint,
+      embedUrl,
+      sandboxFlags: SHARED_SANDBOX_FLAGS,
+      allowAttributes: SHARED_ALLOW_ATTRIBUTES,
+      requiresCompatMode: true,
+    };
+  }
+}
+
+export class VidSrcSuProvider implements IVideoProviderStrategy {
+  readonly id = 'vidsrc_su';
+  readonly name = 'Opción 5: Respaldo Multi-Servidor (HD)';
+  readonly shortName = 'Respaldo HD';
+  readonly audioHint = 'Multi · Sub';
+  readonly priority = 5;
+  readonly requiresCompatMode = true;
+
+  canHandle(request: PlaybackRequest): boolean {
+    return isValidPlaybackRequest(request);
+  }
+
+  resolve(request: PlaybackRequest): PlaybackResolution {
+    const imdbId = encodeURIComponent(request.imdbId.trim());
+    const embedUrl =
+      request.type === 'series'
+        ? `https://vidsrc.su/embed/tv/${imdbId}/${seasonOf(request)}/${episodeOf(request)}`
+        : `https://vidsrc.su/embed/movie/${imdbId}`;
 
     return {
       providerId: this.id,

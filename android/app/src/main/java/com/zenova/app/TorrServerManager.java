@@ -35,13 +35,15 @@ public final class TorrServerManager {
     private static final String TAG = "TorrServer";
     private static final String BASE_URL = "http://127.0.0.1:8090";
     private static final String ECHO_URL = BASE_URL + "/echo";
+    private static final String SETTINGS_URL = BASE_URL + "/settings";
     private static final String TORRENTS_URL = BASE_URL + "/torrents";
     private static final int ECHO_TIMEOUT_MS = 400;
     private static final int POLL_INTERVAL_MS = 200;
     private static final int EXISTING_PROCESS_WAIT_MS = 3000;
     private static final int STARTUP_WAIT_MS = 6000;
-    private static final long RESOLVE_TIMEOUT_MS = 8_000L;
-    private static final long RESOLVE_POLL_INTERVAL_MS = 250L;
+    private static final long RESOLVE_TIMEOUT_MS = 4_600L;
+    private static final long DEAD_METADATA_ABORT_MS = 3_200L;
+    private static final long RESOLVE_POLL_INTERVAL_MS = 180L;
     private static final Pattern HEX_BTIH_PATTERN =
         Pattern.compile("btih(?:%3A|:)([a-fA-F0-9]{40})(?:[^a-zA-Z0-9]|$)", Pattern.CASE_INSENSITIVE);
     private static final Pattern BASE32_BTIH_PATTERN =
@@ -55,32 +57,103 @@ public final class TorrServerManager {
     private static final String[] VIDEO_EXTENSIONS = {
         ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".webm", ".ts", ".m2ts"
     };
-    private static final String CONFIG_VERSION_FILE = ".zenova_torr_cfg_v4";
+    private static final String CONFIG_VERSION_FILE = ".zenova_torr_cfg_v6";
+    // Verified live HTTP/HTTPS trackers FIRST so CGNAT/ISP UDP tracker blocks (ports 1337/6969)
+    // never stall swarm discovery, while uTP stays enabled for peer-to-peer NAT hole-punching.
+    private static final String DEFAULT_TRACKERS_LIST =
+        "http://tracker.opentrackr.org:1337/announce\n"
+        + "http://tracker.dler.org:6969/announce\n"
+        + "http://tracker2.dler.org:80/announce\n"
+        + "http://tracker.dler.com:6969/announce\n"
+        + "http://open.tracker.cl:1337/announce\n"
+        + "http://tracker.renfei.net:8080/announce\n"
+        + "https://tracker.aburaya.live:443/announce\n"
+        + "https://t1.hloli.org:443/announce\n"
+        + "http://t.overflow.biz:6969/announce\n"
+        + "http://tracker.mywaifu.best:6969/announce\n"
+        + "https://tracker.pmman.tech:443/announce\n"
+        + "https://ht.therarbg.to:443/announce\n"
+        + "http://tracker.edkj.club:6969/announce\n"
+        + "https://track3r.site:443/announce\n"
+        + "udp://tracker.opentrackr.org:1337/announce\n"
+        + "udp://open.stealth.si:80/announce\n"
+        + "udp://open.demonii.com:1337/announce\n"
+        + "udp://exodus.desync.com:6969/announce\n"
+        + "wss://tracker.openwebtorrent.com";
+
+    private static JSONObject buildFastSetsObject(boolean isTv) {
+        long cacheBytes = isTv ? 33554432L : 50331648L;
+        int connectionsLimit = isTv ? 85 : 115;
+        JSONObject sets = new JSONObject();
+        try {
+            sets.put("CacheSize", cacheBytes);
+            // ReaderReadAHead = 40 focuses initial peer bandwidth on the immediate ~13-20MB head
+            // window instead of fragmenting piece requests across 95% of CacheSize at byte 0.
+            sets.put("ReaderReadAHead", 40);
+            // PreloadCache = 0 delivers HTTP 200/206 headers immediately once metadata + first chunk
+            // arrive instead of blocking 20-30s on low-seeder streams and triggering SocketTimeoutException.
+            sets.put("PreloadCache", 0);
+            sets.put("UseDisk", false);
+            sets.put("RemoveCacheOnDrop", true);
+            sets.put("ForceEncrypt", false);
+            sets.put("RetrackersMode", 1);
+            sets.put("DefaultTrackers", DEFAULT_TRACKERS_LIST);
+            sets.put("TorrentDisconnectTimeout", 45);
+            sets.put("EnableIPv6", false);
+            sets.put("DisableTCP", false);
+            sets.put("DisableUTP", false);
+            sets.put("DisableUPNP", false);
+            sets.put("DisableDHT", false);
+            sets.put("DisablePEX", false);
+            sets.put("DisableUpload", false);
+            sets.put("DownloadRateLimit", 0);
+            sets.put("UploadRateLimit", 256);
+            sets.put("ConnectionsLimit", connectionsLimit);
+            sets.put("ResponsiveMode", true);
+            sets.put("StoreSettingsInJson", true);
+        } catch (Exception ignored) {
+        }
+        return sets;
+    }
 
     private static String buildFastSettingsJson(boolean isTv) {
-        // Smart TVs often have 1-2GB RAM: keep cache compact (32MB) and sockets lean (55).
-        // Mobile gets 48MB cache and 80 connections. Upload stays enabled with a 64 KB/s cap
-        // so BitTorrent peers handshake fast while keeping bandwidth, RAM, and battery ultra-lean.
-        long cacheBytes = isTv ? 33554432L : 50331648L;
-        int connectionsLimit = isTv ? 55 : 80;
-        return "{\n"
-            + "  \"BitTorr\": {\n"
-            + "    \"CacheSize\": " + cacheBytes + ",\n"
-            + "    \"ReaderReadAHead\": 90,\n"
-            + "    \"PreloadCache\": 1,\n"
-            + "    \"UseDisk\": false,\n"
-            + "    \"RemoveCacheOnDrop\": true,\n"
-            + "    \"TorrentDisconnectTimeout\": 20,\n"
-            + "    \"DisableUpload\": false,\n"
-            + "    \"UploadRateLimit\": 64,\n"
-            + "    \"ConnectionsLimit\": " + connectionsLimit + ",\n"
-            + "    \"EnableIPv6\": false,\n"
-            + "    \"RetrackersMode\": 1,\n"
-            + "    \"DisableUTP\": false,\n"
-            + "    \"ResponsiveMode\": true,\n"
-            + "    \"StoreSettingsInJson\": true\n"
-            + "  }\n"
-            + "}\n";
+        JSONObject root = new JSONObject();
+        try {
+            root.put("BitTorr", buildFastSetsObject(isTv));
+            return root.toString(2) + "\n";
+        } catch (Exception e) {
+            return "{}\n";
+        }
+    }
+
+    private static boolean applyFastSettings(boolean isTv) {
+        HttpURLConnection conn = null;
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("action", "set");
+            payload.put("sets", buildFastSetsObject(isTv));
+            byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+
+            URL url = new URL(SETTINGS_URL);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(2000);
+            conn.setReadTimeout(6000);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
+            int code = conn.getResponseCode();
+            return code >= 200 && code < 300;
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to POST /settings to TorrServer", e);
+            return false;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
     }
 
     private static boolean isTelevisionDevice(Context context) {
@@ -92,6 +165,7 @@ public final class TorrServerManager {
 
     private static volatile Context appContext;
     private static Process process;
+    private static volatile boolean fastSettingsApplied = false;
 
     private TorrServerManager() {}
 
@@ -100,12 +174,16 @@ public final class TorrServerManager {
             appContext = context.getApplicationContext();
         }
         Context ctx = context != null ? context.getApplicationContext() : appContext;
+        boolean isTv = isTelevisionDevice(ctx);
 
         if (isEchoHealthy()) {
             // If we own a live child process, reuse it immediately.
             // If process == null, an orphaned libtorrserver.so from a prior dead JVM is still bound
             // to :8090 with a broken stdout pipe (SIGPIPE risk). Shut it down cleanly and respawn.
             if (process != null && process.isAlive()) {
+                if (!fastSettingsApplied) {
+                    fastSettingsApplied = applyFastSettings(isTv);
+                }
                 return true;
             }
             if (ctx == null) {
@@ -122,6 +200,9 @@ public final class TorrServerManager {
                 }
             }
             if (isEchoHealthy()) {
+                if (!fastSettingsApplied) {
+                    fastSettingsApplied = applyFastSettings(isTv);
+                }
                 return true;
             }
         }
@@ -141,10 +222,15 @@ public final class TorrServerManager {
         }
 
         if (process != null && process.isAlive()) {
-            return pollHealthy(EXISTING_PROCESS_WAIT_MS);
+            boolean ready = pollHealthy(EXISTING_PROCESS_WAIT_MS);
+            if (ready && !fastSettingsApplied) {
+                fastSettingsApplied = applyFastSettings(isTv);
+            }
+            return ready;
         }
 
         try {
+            fastSettingsApplied = false;
             File staleConfigFile = new File(dataDir, "config.yaml");
             if (staleConfigFile.exists() && !staleConfigFile.delete()) {
                 Log.w(TAG, "Failed to remove stale Silo config.yaml");
@@ -158,11 +244,10 @@ public final class TorrServerManager {
                     Log.w(TAG, "Failed to remove legacy config.db");
                 }
                 try (FileOutputStream vfos = new FileOutputStream(versionStamp)) {
-                    vfos.write("4\n".getBytes(StandardCharsets.UTF_8));
+                    vfos.write("5\n".getBytes(StandardCharsets.UTF_8));
                 }
             }
 
-            boolean isTv = isTelevisionDevice(ctx);
             File settingsFile = new File(dataDir, "settings.json");
             try (FileOutputStream fos = new FileOutputStream(settingsFile)) {
                 fos.write(buildFastSettingsJson(isTv).getBytes(StandardCharsets.UTF_8));
@@ -183,7 +268,11 @@ public final class TorrServerManager {
             return false;
         }
 
-        return pollHealthy(STARTUP_WAIT_MS);
+        boolean healthy = pollHealthy(STARTUP_WAIT_MS);
+        if (healthy) {
+            fastSettingsApplied = applyFastSettings(isTv);
+        }
+        return healthy;
     }
 
     private static void requestGracefulShutdown() {
@@ -230,6 +319,31 @@ public final class TorrServerManager {
             }
             process = null;
         }
+    }
+
+    public static final String DEAD_SWARM_SENTINEL = "ZENOVA_DEAD_SWARM";
+
+    public static void warmTorrentAsync(String streamUrl) {
+        if (streamUrl == null || !streamUrl.startsWith(BASE_URL + "/stream/")) {
+            return;
+        }
+        final String rawUrl = streamUrl;
+        Thread t = new Thread(() -> {
+            try {
+                String magnet = Uri.parse(rawUrl).getQueryParameter("link");
+                if (magnet == null || magnet.trim().isEmpty() || !isEchoHealthy()) {
+                    return;
+                }
+                JSONObject payload = new JSONObject();
+                payload.put("action", "add");
+                payload.put("link", magnet);
+                payload.put("save_to_db", false);
+                postTorrentsJson(payload, 1500, 2500);
+            } catch (Exception ignored) {
+            }
+        }, "torrserver-warm");
+        t.setDaemon(true);
+        t.start();
     }
 
     public static void dropTorrentAsync(String hash) {
@@ -317,7 +431,8 @@ public final class TorrServerManager {
             }
 
             if ((fileStats == null || fileStats.length() == 0) && hash != null && !hash.isEmpty()) {
-                long deadline = System.currentTimeMillis() + RESOLVE_TIMEOUT_MS;
+                long startedAt = System.currentTimeMillis();
+                long deadline = startedAt + RESOLVE_TIMEOUT_MS;
                 while (System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted()) {
                     try {
                         Thread.sleep(RESOLVE_POLL_INTERVAL_MS);
@@ -329,7 +444,7 @@ public final class TorrServerManager {
                     JSONObject getPayload = new JSONObject();
                     getPayload.put("action", "get");
                     getPayload.put("hash", hash);
-                    JSONObject getResp = postTorrentsJson(getPayload, 2500, 5000);
+                    JSONObject getResp = postTorrentsJson(getPayload, 1800, 3000);
                     if (getResp != null) {
                         fileStats = extractFileStats(getResp);
                         if (fileStats != null && fileStats.length() > 0) {
@@ -337,8 +452,11 @@ public final class TorrServerManager {
                         }
                         int peers = extractPeerCount(getResp);
                         if (peers > 0) {
-                            notifyStatus(onStatus, "Buscando peers P2P… (" + peers + " peers)");
+                            notifyStatus(onStatus, "Conectando con " + peers + " peers P2P…");
                         } else {
+                            if (System.currentTimeMillis() - startedAt >= DEAD_METADATA_ABORT_MS) {
+                                return DEAD_SWARM_SENTINEL;
+                            }
                             notifyStatus(onStatus, "Resolviendo archivo exacto…");
                         }
                     }

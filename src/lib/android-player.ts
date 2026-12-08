@@ -1,6 +1,19 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { isNativeApp } from "./api";
 
+export interface AndroidFallbackSource {
+  sourceId: string;
+  url: string;
+  kind?: "hls" | "mp4";
+  label?: string;
+  addonName?: string;
+  headers?: Record<string, string>;
+  subtitles?: Array<{ url: string; label: string; lang: string }>;
+  targetFilename?: string;
+  torrHash?: string;
+  hasExplicitFileIdx?: boolean;
+}
+
 export interface AndroidPlaybackResult {
   currentTime: number;
   duration: number;
@@ -10,9 +23,12 @@ export interface AndroidPlaybackResult {
   switchSource?: boolean;
   openEpisodes?: boolean;
   nextEpisode?: boolean;
+  activeSourceId?: string;
+  failedSourceIds?: string[];
 }
 
 export interface AndroidPlayOptions {
+  sourceId?: string;
   url: string;
   title: string;
   subtitleText?: string;
@@ -33,6 +49,8 @@ export interface AndroidPlayOptions {
   episode?: number;
   isMovie?: boolean;
   torrHash?: string;
+  hasExplicitFileIdx?: boolean;
+  fallbackSources?: AndroidFallbackSource[];
 }
 
 export interface ZenovaNativePlayerPlugin {

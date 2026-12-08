@@ -6,8 +6,8 @@ import type {
   PlaybackRequest,
   PlaybackResolution,
 } from './provider.interface';
-import { TwoEmbedProvider } from './twoembed.provider';
-import { VidSrcMeProvider, VidSrcToProvider } from './vidsrc.provider';
+import { VidLinkProvider } from './vidlink.provider';
+import { VidSrcMeProvider, VidSrcSuProvider } from './vidsrc.provider';
 
 export class ProviderUnavailableError extends Error {
   constructor(message: string) {
@@ -82,13 +82,16 @@ export class VideoProviderManager {
   resolvePlayback(
     preferredProviderId: string | undefined,
     request: PlaybackRequest,
+    excludedProviderIds?: ReadonlySet<string>,
   ): PlaybackResolution {
-    const available = this.getAvailable();
-    const all = this.getAll();
+    const isAllowed = (id: string) => !excludedProviderIds || !excludedProviderIds.has(id);
+    const available = this.getAvailable().filter((s) => isAllowed(s.id));
+    const all = this.getAll().filter((s) => isAllowed(s.id));
+    const fallbackAll = all.length > 0 ? all : this.getAll();
     const candidates: IVideoProviderStrategy[] = [];
 
-    // Prioritize preferred provider only if it is currently healthy
-    if (preferredProviderId) {
+    // Prioritize preferred provider only if it is currently healthy and not excluded for this title
+    if (preferredProviderId && isAllowed(preferredProviderId)) {
       const preferred = available.find((s) => s.id === preferredProviderId);
       if (preferred) {
         candidates.push(preferred);
@@ -102,8 +105,8 @@ export class VideoProviderManager {
       }
     }
 
-    // Add remaining strategies as last resort (e.g., if all are circuit-broken)
-    for (const strategy of all) {
+    // Add remaining non-excluded strategies as last resort (e.g., if all are circuit-broken)
+    for (const strategy of fallbackAll) {
       if (!candidates.includes(strategy)) {
         candidates.push(strategy);
       }
@@ -124,10 +127,10 @@ export class VideoProviderManager {
 export const createDefaultProviderManager = (): VideoProviderManager =>
   new VideoProviderManager([
     new PlayLatinProvider(),
-    new VidSrcMeProvider(),
-    new VidSrcToProvider(),
-    new TwoEmbedProvider(),
     new AutoEmbedProvider(),
+    new VidSrcMeProvider(),
+    new VidLinkProvider(),
+    new VidSrcSuProvider(),
   ]);
 
 export const defaultProviderManager = createDefaultProviderManager();

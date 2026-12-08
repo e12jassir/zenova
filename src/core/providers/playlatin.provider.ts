@@ -26,7 +26,7 @@ export class PlayLatinProvider implements IVideoProviderStrategy {
     const embedUrl =
       request.type === 'series'
         ? `https://playlatinsrc.co/custom/serial/${imdbId}/${seasonOf(request)}/${episodeOf(request)}`
-        : `https://playlatinsrc.co/movie/${imdbId}`;
+        : `https://playlatinsrc.co/custom/movie/${imdbId}`;
 
     return {
       providerId: this.id,

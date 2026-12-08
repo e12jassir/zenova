@@ -74,6 +74,7 @@ export interface PlayableStreamCandidate {
   readonly infoHash?: string;
   readonly fileIdx?: number;
   readonly filename?: string;
+  readonly sources?: readonly string[];
   readonly requiresLocalEngine: boolean;
   readonly requiresProxy: boolean;
   readonly requestHeaders?: Readonly<Record<string, string>>;

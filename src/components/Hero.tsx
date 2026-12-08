@@ -12,17 +12,20 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isNativeApp } from "../lib/api";
 import { genreLabel } from "../lib/cinemeta";
 import { useDocumentVisible } from "../lib/device";
 import { cx, durationLabel, yearLabel } from "../lib/format";
 import { useInView, useMeta } from "../lib/hooks";
 import { maturity, MATURITY_HINT } from "../lib/maturity";
 import { EASE_GLIDE, EASE_SPRING } from "../lib/motion";
+import { prefetchHybridStreams } from "../lib/native-stream";
 import { actions, useProfileData } from "../lib/store";
 import { matchScore, useAffinities } from "../lib/taste";
 import { useTvMode } from "../lib/tv-mode";
 import { ui, useUi } from "../lib/ui";
 import type { MediaItem } from "../lib/types";
+import { prefetchWebPlayback } from "../lib/web-probe";
 import { GlassButton, IconButton, PrimaryButton } from "./Buttons";
 import { GUTTER } from "./Rail";
 import { SmartImage, TitleLogo } from "./SmartImage";
@@ -89,6 +92,24 @@ export function Hero({
     setPlaying(false);
     setEnded(false);
   }, [item?.id]);
+
+  // Pre-resolve playback sources for the active Hero banner title so pressing Reproducir starts in 0ms
+  useEffect(() => {
+    if (!item || overlayOpen || !docVisible) return;
+    const saved = data.progress[item.id];
+    const pointer =
+      item.type === "series"
+        ? { season: saved?.season ?? 1, episode: saved?.episode ?? 1 }
+        : undefined;
+    const t = window.setTimeout(() => {
+      if (isNativeApp()) {
+        prefetchHybridStreams(item, pointer);
+      } else {
+        prefetchWebPlayback(item, pointer);
+      }
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [item?.id, overlayOpen, docVisible]);
 
   useEffect(() => {
     if (!canPlayVideo || ended) {
@@ -234,12 +255,12 @@ export function Hero({
               transformOrigin: "left bottom",
               transform: playing ? "translate3d(0, 14px, 0) scale(0.84)" : "translate3d(0, 0, 0) scale(1)",
             }}
-            className="mb-4 h-[72px] w-[min(360px,80vw)] transition-transform duration-700 ease-[var(--ease-glide)] sm:h-[96px] md:h-[120px] md:w-[min(460px,76vw)]"
+            className="mb-4 flex h-[72px] w-[min(360px,80vw)] items-end transition-transform duration-700 ease-[var(--ease-glide)] sm:h-[96px] md:h-[120px] md:w-[min(460px,76vw)]"
           >
             <TitleLogo
               item={item}
-              className="size-full"
-              textClassName="text-[2.3rem] sm:text-[3.2rem] lg:text-[4.2rem]"
+              className="max-h-full max-w-full"
+              textClassName="text-[1.95rem] sm:text-[2.75rem] lg:text-[3.4rem]"
             />
           </div>
 

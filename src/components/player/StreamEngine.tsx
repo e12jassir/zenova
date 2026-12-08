@@ -57,7 +57,7 @@ export interface StreamEngineProps {
   launchNonce?: number;
   onSelectSource: (sourceId: string) => void;
   onNextSource: () => void;
-  onSourceError: (sourceId: string) => void;
+  onSourceError: (sourceIdOrList: string | readonly string[]) => void;
   onOpenSettings: () => void;
   onSwitchMode: () => void;
   onNextEpisode?: () => void;
@@ -120,6 +120,8 @@ export function StreamEngine({
     episode,
     nextEp,
     autoplayNext: settings.autoplayNext,
+    playableCandidates: streams.playableCandidates,
+    failedSet,
     onSourceError,
     onNextEpisode,
     onClose,
@@ -130,6 +132,8 @@ export function StreamEngine({
     episode,
     nextEp,
     autoplayNext: settings.autoplayNext,
+    playableCandidates: streams.playableCandidates,
+    failedSet,
     onSourceError,
     onNextEpisode,
     onClose,
@@ -148,7 +152,11 @@ export function StreamEngine({
     }
 
     if (res.hadError) {
-      latest.onSourceError(sourceId);
+      const exhausted = [
+        ...(Array.isArray(res.failedSourceIds) ? res.failedSourceIds : []),
+        res.activeSourceId || sourceId,
+      ].filter((id, idx, arr): id is string => Boolean(id) && arr.indexOf(id) === idx);
+      latest.onSourceError(exhausted.length > 0 ? exhausted : sourceId);
     } else if (res.openEpisodes) {
       latest.setPanel("episodes");
     } else if (res.switchSource) {
@@ -191,7 +199,34 @@ export function StreamEngine({
       const activeProfile = state.profiles.find((p) => p.id === state.activeProfileId);
       const playbackPrefs = liveSettings.playbackPrefs;
 
+      const playable = latestRef.current.playableCandidates;
+      const liveFailedSet = latestRef.current.failedSet;
+      const currentIdx = playable.findIndex((c) => c.id === source.id);
+      const fallbackSources = [];
+      for (let offset = 1; offset < playable.length && fallbackSources.length < 7; offset++) {
+        const cand = playable[(Math.max(0, currentIdx) + offset) % playable.length];
+        if (!cand?.streamUrl || cand.id === source.id || liveFailedSet.has(cand.id)) continue;
+        const candHeaders = (cand as CandidateWithHeaders).requestHeaders;
+        fallbackSources.push({
+          sourceId: cand.id,
+          url: cand.streamUrl,
+          kind: cand.kind,
+          label: cand.label,
+          addonName: cand.addonName,
+          headers: candHeaders ? { ...candHeaders } : undefined,
+          subtitles: cand.subtitles.slice(0, 8).map((s) => ({
+            url: s.url,
+            label: s.label,
+            lang: s.lang,
+          })),
+          targetFilename: cand.filename,
+          torrHash: cand.infoHash,
+          hasExplicitFileIdx: typeof cand.fileIdx === "number",
+        });
+      }
+
       const promise = playInAndroidExoPlayer({
+        sourceId: source.id,
         url: source.streamUrl,
         title: item.title,
         subtitleText: episodeText,
@@ -216,6 +251,8 @@ export function StreamEngine({
         episode: episode?.episode,
         isMovie: item.type === "movie",
         torrHash: source.infoHash,
+        hasExplicitFileIdx: typeof source.fileIdx === "number",
+        fallbackSources,
       }).finally(() => {
         if (inFlightAndroidLaunch?.promise === promise) {
           inFlightAndroidLaunch = null;

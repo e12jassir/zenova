@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchStremioSubtitles, queryStremioAddons } from "../core/addons/stremio.client";
+import {
+  fetchStremioSubtitles,
+  queryStremioAddons,
+  warmTorrServerCandidate,
+} from "../core/addons/stremio.client";
 import {
   buildBadges,
   rankStreamCandidates,
@@ -336,6 +340,10 @@ async function fetchArchiveCandidates(
 function deriveDefaultAddonName(manifestUrl: string, idx: number): string {
   const lower = manifestUrl.toLowerCase();
   if (lower.includes("torrentio")) return "Torrentio";
+  if (lower.includes("torrentsdb")) return "TorrentsDB";
+  if (lower.includes("peerflix")) return "Peerflix";
+  if (lower.includes("mediafusion")) return "MediaFusion";
+  if (lower.includes("comet")) return "Comet";
   try {
     const host = new URL(manifestUrl).hostname.replace(/^www\./i, "");
     const label = host.split(".")[0];
@@ -346,20 +354,40 @@ function deriveDefaultAddonName(manifestUrl: string, idx: number): string {
   return `Addon ${idx + 1}`;
 }
 
+const BUILTIN_BACKUP_ADDON_URLS = [
+  "https://torrentio.strem.fun/sort=seeders|language=latino,spanish/manifest.json",
+  "https://torrentsdb.com/language=latino,spanish/manifest.json",
+  "https://peerflix.mov/manifest.json",
+] as const;
+
 export function getDefaultBuildAddons(): StremioAddonConfig[] {
   const raw = (import.meta.env.VITE_DEFAULT_ADDONS as string | undefined) ?? "";
-  return raw
+  const envUrls = raw
     .split(/,(?=\s*https?:\/\/)|[\n;|]+/i)
     .map((u) => u.trim())
-    .filter((u) => u.length > 0)
-    .map((manifestUrl, idx) => ({
-      id: `default-addon-${idx + 1}`,
-      name: deriveDefaultAddonName(manifestUrl, idx),
-      manifestUrl,
-      description: "Preinstalado en esta APK · Listo para reproducir",
-      enabled: true,
-      addedAt: 0,
-    }));
+    .filter((u) => u.length > 0);
+
+  const seenHosts = new Set<string>();
+  const mergedUrls: string[] = [];
+  for (const url of [...envUrls, ...BUILTIN_BACKUP_ADDON_URLS]) {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (seenHosts.has(host)) continue;
+      seenHosts.add(host);
+      mergedUrls.push(url);
+    } catch {
+      if (!mergedUrls.includes(url)) mergedUrls.push(url);
+    }
+  }
+
+  return mergedUrls.map((manifestUrl, idx) => ({
+    id: `default-addon-${idx + 1}`,
+    name: deriveDefaultAddonName(manifestUrl, idx),
+    manifestUrl,
+    description: "Preinstalado en esta APK · Listo para reproducir",
+    enabled: true,
+    addedAt: 0,
+  }));
 }
 
 function getEffectiveAddons(settings: ProfileSettings): readonly StremioAddonConfig[] {
@@ -405,6 +433,35 @@ function mergeCandidateSubtitles(
   return merged;
 }
 
+const subtitleCache = new Map<string, { at: number; tracks: readonly ResolvedStreamSubtitle[] }>();
+const SUBTITLE_FAST_BUDGET_MS = 1350;
+
+function fetchSubtitlesFastBounded(
+  type: "movie" | "series",
+  imdbId: string,
+  episode?: EpisodePointer,
+): Promise<readonly ResolvedStreamSubtitle[]> {
+  const subKey = `${type}:${imdbId}:${episode?.season ?? ""}:${episode?.episode ?? ""}`;
+  const cached = subtitleCache.get(subKey);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    return Promise.resolve(cached.tracks);
+  }
+
+  const fullPromise = fetchStremioSubtitles(type, imdbId, episode)
+    .then((tracks) => {
+      subtitleCache.set(subKey, { at: Date.now(), tracks });
+      return tracks as readonly ResolvedStreamSubtitle[];
+    })
+    .catch(() => [] as readonly ResolvedStreamSubtitle[]);
+
+  return Promise.race([
+    fullPromise,
+    new Promise<readonly ResolvedStreamSubtitle[]>((resolve) => {
+      window.setTimeout(() => resolve([]), SUBTITLE_FAST_BUDGET_MS);
+    }),
+  ]);
+}
+
 async function fetchHybridSources(
   item: MediaItem,
   episode: EpisodePointer | undefined,
@@ -428,7 +485,7 @@ async function fetchHybridSources(
       settings.playbackPrefs,
     ),
     fetchArchiveCandidates(item, settings),
-    fetchStremioSubtitles(item.type, item.id, episode),
+    fetchSubtitlesFastBounded(item.type, item.id, episode),
     isEmbeddedAndroid && hasEnabledAddons ? ensureAndroidTorrServer() : Promise.resolve(null),
   ]);
 
@@ -446,14 +503,16 @@ async function fetchHybridSources(
         }))
       : all;
 
+  const ranked = rankStreamCandidates(
+    withSubtitles,
+    settings.playbackPrefs,
+    Boolean(settings.streamProxyUrl?.trim()),
+    isNativeApp(),
+    settings.playbackPrefs.audio,
+  );
+
   return {
-    candidates: rankStreamCandidates(
-      withSubtitles,
-      settings.playbackPrefs,
-      Boolean(settings.streamProxyUrl?.trim()),
-      isNativeApp(),
-      settings.playbackPrefs.audio,
-    ),
+    candidates: ranked,
     errors: addonResult.errors,
   };
 }
@@ -500,14 +559,21 @@ export function prefetchHybridStreams(item: MediaItem, episode?: EpisodePointer)
   );
   if (!hasSources) return;
 
+  const { engine: effectiveEngine } = getEffectiveLocalEngine(settings);
   const key = hybridCacheKeyOf(item, episode, settings);
   const hit = hybridCache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return;
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    const top = hit.payload.candidates.find((c) => Boolean(c.streamUrl && c.infoHash));
+    if (top) void warmTorrServerCandidate(effectiveEngine, top);
+    return;
+  }
   if (hybridInFlight.has(key)) return;
 
   const pending = fetchHybridSources(item, episode, settings)
     .then((payload) => {
       hybridCache.set(key, { at: Date.now(), payload });
+      const top = payload.candidates.find((c) => Boolean(c.streamUrl && c.infoHash));
+      if (top) void warmTorrServerCandidate(effectiveEngine, top);
       return payload;
     })
     .finally(() => {

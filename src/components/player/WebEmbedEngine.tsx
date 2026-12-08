@@ -26,6 +26,8 @@ import { defaultProviderManager } from "../../core/providers/provider.manager";
 import { cx } from "../../lib/format";
 import { actions, getProfileData } from "../../lib/store";
 import type { Episode, EpisodePointer, MediaItem } from "../../lib/types";
+import { ui } from "../../lib/ui";
+import { recordPlayLatinVerdict, useWebPlaybackProbe } from "../../lib/web-probe";
 import { SmartImage } from "../SmartImage";
 import type { Panel } from "./PlayerControls";
 
@@ -70,20 +72,69 @@ export function WebEmbedEngine({
   onClose,
   showChrome,
 }: WebEmbedEngineProps) {
+  const episodeProgressKey = `${item.id}:${episode?.season ?? ""}:${episode?.episode ?? ""}`;
+  const { probe, loading: probeLoading } = useWebPlaybackProbe(item, episode, true);
+  const [skippedForTitle, setSkippedForTitle] = useState<string[]>([]);
+  const [probeGateOpen, setProbeGateOpen] = useState<boolean>(
+    () => providerId !== "playlatin" || probe.playlatinClean !== null,
+  );
+  const playlatinConfirmedRef = useRef(false);
+  const unlimplayGuardTimerRef = useRef<number | undefined>(undefined);
+  const prevProviderPropRef = useRef(providerId);
+
+  useEffect(() => {
+    setSkippedForTitle([]);
+    playlatinConfirmedRef.current = false;
+  }, [episodeProgressKey]);
+
+  // If the user explicitly re-picks a skipped provider in the drawer, honor their manual choice
+  useEffect(() => {
+    if (prevProviderPropRef.current !== providerId) {
+      prevProviderPropRef.current = providerId;
+      setSkippedForTitle((prev) => prev.filter((id) => id !== providerId));
+    }
+  }, [providerId]);
+
+  // Short 620ms preflight gate ONLY on cold opens when PlayLatin's clean-source status isn't cached yet
+  useEffect(() => {
+    if (providerId !== "playlatin" || probe.playlatinClean !== null || !probeLoading) {
+      setProbeGateOpen(true);
+      return;
+    }
+    setProbeGateOpen(false);
+    const timer = window.setTimeout(() => setProbeGateOpen(true), 620);
+    return () => window.clearTimeout(timer);
+  }, [providerId, probe.playlatinClean, probeLoading, episodeProgressKey]);
+
+  const excludedProviders = useMemo(() => {
+    const set = new Set(skippedForTitle);
+    if (probe.playlatinClean === false) {
+      set.add("playlatin");
+    }
+    return set;
+  }, [skippedForTitle, probe.playlatinClean]);
+
   const resolution = useMemo<PlaybackResolution | null>(() => {
     try {
-      return defaultProviderManager.resolvePlayback(providerId, {
-        imdbId: item.id,
-        type: item.type,
-        season: episode?.season,
-        episode: episode?.episode,
-      });
+      return defaultProviderManager.resolvePlayback(
+        providerId,
+        {
+          imdbId: item.id,
+          type: item.type,
+          season: episode?.season,
+          episode: episode?.episode,
+        },
+        excludedProviders,
+      );
     } catch {
       return null;
     }
-  }, [providerId, item.id, item.type, episode?.season, episode?.episode]);
+  }, [providerId, item.id, item.type, episode?.season, episode?.episode, excludedProviders]);
 
-  const effectiveCompatMode = compatMode || Boolean(resolution?.requiresCompatMode);
+  // Keep sandbox always active on PlayLatin (removing sandbox triggers HTTP 404 / popup leaks)
+  const effectiveCompatMode =
+    Boolean(resolution?.requiresCompatMode) ||
+    (compatMode && resolution?.providerId !== "playlatin");
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const mountTimeRef = useRef<number>(Date.now());
@@ -98,29 +149,63 @@ export function WebEmbedEngine({
     autoTriedCountRef.current = 0;
   }, [item.id, episode?.season, episode?.episode]);
 
+  // Listen for PlayLatin custom-player postMessage telemetry (strict origin validation)
+  useEffect(() => {
+    if (resolution?.providerId !== "playlatin") return;
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== "https://playlatinsrc.co") return;
+      const data = event.data as { type?: unknown } | null;
+      if (!data || typeof data.type !== "string") return;
+
+      if (data.type === "meinecloud:sourceused") {
+        playlatinConfirmedRef.current = true;
+        window.clearTimeout(unlimplayGuardTimerRef.current);
+        recordPlayLatinVerdict(item, episode, true);
+        setIframeLoaded(true);
+        setSlowWarning(false);
+      } else if (data.type === "meinecloud:error") {
+        window.clearTimeout(unlimplayGuardTimerRef.current);
+        recordPlayLatinVerdict(item, episode, false);
+        setSkippedForTitle((prev) => (prev.includes("playlatin") ? prev : [...prev, "playlatin"]));
+        ui.toast("Cambiando a servidor limpio sin anuncios");
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(unlimplayGuardTimerRef.current);
+    };
+  }, [resolution?.providerId, item, episode]);
+
   const handleRotate = () => {
+    const activeId = resolution?.providerId ?? providerId;
     const elapsed = Date.now() - mountTimeRef.current;
     if (resolution && (!iframeLoaded || slowWarning || elapsed < 25_000)) {
       defaultProviderManager.reportFailure(resolution.providerId);
     }
+    setSkippedForTitle((prev) => (prev.includes(activeId) ? prev : [...prev, activeId]));
     onRotateProvider();
   };
 
   useEffect(() => {
     setIframeLoaded(false);
     setSlowWarning(false);
+    playlatinConfirmedRef.current = false;
     mountTimeRef.current = Date.now();
     window.clearTimeout(watchdogTimer.current);
+    window.clearTimeout(unlimplayGuardTimerRef.current);
 
-    if (!resolution) return;
+    if (!resolution || !probeGateOpen) return;
 
     const fastRevealTimer = window.setTimeout(() => {
       setIframeLoaded(true);
-    }, 1800);
+    }, 1050);
 
     watchdogTimer.current = window.setTimeout(() => {
       setSlowWarning(true);
-    }, 5500);
+    }, 5200);
 
     const healthyTimer = window.setTimeout(() => {
       defaultProviderManager.reportSuccess(resolution.providerId);
@@ -130,11 +215,10 @@ export function WebEmbedEngine({
       window.clearTimeout(fastRevealTimer);
       window.clearTimeout(watchdogTimer.current);
       watchdogTimer.current = undefined;
+      window.clearTimeout(unlimplayGuardTimerRef.current);
       window.clearTimeout(healthyTimer);
     };
-  }, [resolution?.embedUrl, effectiveCompatMode, resolution]);
-
-  const episodeProgressKey = `${item.id}:${episode?.season ?? ""}:${episode?.episode ?? ""}`;
+  }, [resolution?.embedUrl, effectiveCompatMode, resolution, probeGateOpen]);
 
   useEffect(() => {
     if (!resolution) return;
@@ -215,36 +299,56 @@ export function WebEmbedEngine({
       />
 
       {/* External embed iframe with strict sandbox or compat mode */}
-      <iframe
-        ref={iframeRef}
-        key={`${resolution.embedUrl}:${effectiveCompatMode ? "compat" : "safe"}`}
-        src={resolution.embedUrl}
-        title={`Reproductor Zenova — ${item.title}`}
-        sandbox={effectiveCompatMode ? undefined : resolution.sandboxFlags}
-        allow={resolution.allowAttributes}
-        referrerPolicy="origin-when-cross-origin"
-        allowFullScreen
-        onLoad={() => {
-          window.clearTimeout(watchdogTimer.current);
-          watchdogTimer.current = undefined;
-          setIframeLoaded(true);
-          setSlowWarning(false);
-        }}
-        onError={() => {
-          window.clearTimeout(watchdogTimer.current);
-          watchdogTimer.current = undefined;
-          defaultProviderManager.reportFailure(resolution.providerId);
-          const maxAutoTries = Math.max(0, defaultProviderManager.getAll().length - 1);
-          if (autoTriedCountRef.current < maxAutoTries) {
-            autoTriedCountRef.current += 1;
-            onRotateProvider();
-            return;
-          }
-          setIframeLoaded(true);
-          setSlowWarning(true);
-        }}
-        className="absolute inset-0 size-full border-0 bg-black"
-      />
+      {probeGateOpen && (
+        <iframe
+          ref={iframeRef}
+          key={`${resolution.embedUrl}:${effectiveCompatMode ? "compat" : "safe"}`}
+          src={resolution.embedUrl}
+          title={`Reproductor Zenova — ${item.title}`}
+          sandbox={effectiveCompatMode ? undefined : resolution.sandboxFlags}
+          allow={resolution.allowAttributes}
+          referrerPolicy="origin-when-cross-origin"
+          allowFullScreen
+          onLoad={() => {
+            window.clearTimeout(watchdogTimer.current);
+            watchdogTimer.current = undefined;
+            setIframeLoaded(true);
+            setSlowWarning(false);
+            if (
+              resolution.providerId === "playlatin" &&
+              probe.playlatinClean !== true &&
+              !playlatinConfirmedRef.current
+            ) {
+              window.clearTimeout(unlimplayGuardTimerRef.current);
+              unlimplayGuardTimerRef.current = window.setTimeout(() => {
+                if (!playlatinConfirmedRef.current) {
+                  recordPlayLatinVerdict(item, episode, false);
+                  setSkippedForTitle((prev) =>
+                    prev.includes("playlatin") ? prev : [...prev, "playlatin"],
+                  );
+                  ui.toast("Fuente con anuncios omitida · Cambiando a servidor limpio");
+                }
+              }, 2600);
+            }
+          }}
+          onError={() => {
+            window.clearTimeout(watchdogTimer.current);
+            watchdogTimer.current = undefined;
+            defaultProviderManager.reportFailure(resolution.providerId);
+            const maxAutoTries = Math.max(0, defaultProviderManager.getAll().length - 1);
+            if (autoTriedCountRef.current < maxAutoTries) {
+              autoTriedCountRef.current += 1;
+              setSkippedForTitle((prev) =>
+                prev.includes(resolution.providerId) ? prev : [...prev, resolution.providerId],
+              );
+              return;
+            }
+            setIframeLoaded(true);
+            setSlowWarning(true);
+          }}
+          className="absolute inset-0 size-full border-0 bg-black"
+        />
+      )}
 
       {/* Backdrop while connecting to server */}
       <AnimatePresence>
