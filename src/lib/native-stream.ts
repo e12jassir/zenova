@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { queryStremioAddons } from "../core/addons/stremio.client";
+import { fetchStremioSubtitles, queryStremioAddons } from "../core/addons/stremio.client";
 import {
   buildBadges,
   rankStreamCandidates,
@@ -363,8 +363,16 @@ export function getDefaultBuildAddons(): StremioAddonConfig[] {
 }
 
 function getEffectiveAddons(settings: ProfileSettings): readonly StremioAddonConfig[] {
-  if (settings.addons.length > 0) return settings.addons;
-  return getDefaultBuildAddons();
+  const defaults = getDefaultBuildAddons();
+  if (settings.addons.length === 0) return defaults;
+  if (defaults.length === 0) return settings.addons;
+
+  const existingIds = new Set(settings.addons.map((a) => a.id));
+  const existingUrls = new Set(settings.addons.map((a) => a.manifestUrl.trim()));
+  const missingDefaults = defaults.filter(
+    (d) => !existingIds.has(d.id) && !existingUrls.has(d.manifestUrl.trim()),
+  );
+  return missingDefaults.length > 0 ? [...settings.addons, ...missingDefaults] : settings.addons;
 }
 
 function getEffectiveLocalEngine(settings: ProfileSettings): {
@@ -380,6 +388,23 @@ function getEffectiveLocalEngine(settings: ProfileSettings): {
   return { engine: settings.localEngine, isEmbeddedAndroid: false };
 }
 
+function mergeCandidateSubtitles(
+  own: readonly ResolvedStreamSubtitle[],
+  external: readonly ResolvedStreamSubtitle[],
+): readonly ResolvedStreamSubtitle[] {
+  if (external.length === 0) return own;
+  if (own.length === 0) return external;
+  const seen = new Set(own.map((s) => s.url));
+  const merged = [...own];
+  for (const sub of external) {
+    if (!seen.has(sub.url)) {
+      seen.add(sub.url);
+      merged.push(sub);
+    }
+  }
+  return merged;
+}
+
 async function fetchHybridSources(
   item: MediaItem,
   episode: EpisodePointer | undefined,
@@ -390,7 +415,7 @@ async function fetchHybridSources(
   const { engine: effectiveEngine, isEmbeddedAndroid } = getEffectiveLocalEngine(settings);
   const hasEnabledAddons = effectiveAddons.some((a) => a.enabled);
 
-  const [jellyfinSource, addonResult, archiveCandidates] = await Promise.all([
+  const [jellyfinSource, addonResult, archiveCandidates, externalSubtitles] = await Promise.all([
     hasJellyfin && settings.jellyfin
       ? resolveJellyfinStream(settings.jellyfin, item, episode)
       : Promise.resolve(null),
@@ -403,6 +428,7 @@ async function fetchHybridSources(
       settings.playbackPrefs,
     ),
     fetchArchiveCandidates(item, settings),
+    fetchStremioSubtitles(item.type, item.id, episode),
     isEmbeddedAndroid && hasEnabledAddons ? ensureAndroidTorrServer() : Promise.resolve(null),
   ]);
 
@@ -412,12 +438,21 @@ async function fetchHybridSources(
   }
   all.push(...addonResult.candidates, ...archiveCandidates);
 
+  const withSubtitles =
+    externalSubtitles.length > 0
+      ? all.map((candidate) => ({
+          ...candidate,
+          subtitles: mergeCandidateSubtitles(candidate.subtitles, externalSubtitles),
+        }))
+      : all;
+
   return {
     candidates: rankStreamCandidates(
-      all,
+      withSubtitles,
       settings.playbackPrefs,
       Boolean(settings.streamProxyUrl?.trim()),
       isNativeApp(),
+      settings.playbackPrefs.audio,
     ),
     errors: addonResult.errors,
   };
@@ -448,8 +483,46 @@ function hybridCacheKeyOf(
     settings.playbackPrefs.quality,
     settings.playbackPrefs.audio,
     String(settings.playbackPrefs.excludeCam),
+    String(Boolean(settings.playbackPrefs.dataSaver)),
   ].join("|");
 }
+
+/**
+ * Pre-resuelve fuentes en segundo plano al abrir la ficha de una película o serie
+ * (solo metadata HTTP de addons, cero descarga de video) para que Reproducir arranque en 0ms.
+ */
+export function prefetchHybridStreams(item: MediaItem, episode?: EpisodePointer): void {
+  const settings = getProfileData().settings;
+  const effectiveAddons = getEffectiveAddons(settings);
+  const hasSources = Boolean(
+    (settings.jellyfin?.url && settings.jellyfin?.apiKey) ||
+      effectiveAddons.some((a) => a.enabled),
+  );
+  if (!hasSources) return;
+
+  const key = hybridCacheKeyOf(item, episode, settings);
+  const hit = hybridCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return;
+  if (hybridInFlight.has(key)) return;
+
+  const pending = fetchHybridSources(item, episode, settings)
+    .then((payload) => {
+      hybridCache.set(key, { at: Date.now(), payload });
+      return payload;
+    })
+    .finally(() => {
+      hybridInFlight.delete(key);
+    });
+  hybridInFlight.set(key, pending);
+  void pending.catch(() => {
+    /* silent background prefetch */
+  });
+}
+
+const EMPTY_HYBRID_PAYLOAD: HybridResolvedPayload = {
+  candidates: [],
+  errors: [],
+};
 
 export function useHybridStreams(
   item: MediaItem,
@@ -470,11 +543,14 @@ export function useHybridStreams(
     (settings.localEngine.kind !== "none" &&
       Boolean(settings.localEngine.url?.trim()));
 
-  const [resolved, setResolved] = useState<HybridResolvedPayload>(() => {
+  const [resolved, setResolved] = useState<{
+    key: string;
+    payload: HybridResolvedPayload;
+  }>(() => {
     const hit = hybridCache.get(key);
     return hit && Date.now() - hit.at < CACHE_TTL_MS
-      ? hit.payload
-      : { candidates: [], errors: [] };
+      ? { key, payload: hit.payload }
+      : { key: "", payload: EMPTY_HYBRID_PAYLOAD };
   });
   const [loading, setLoading] = useState<boolean>(() => {
     if (!enabled) return false;
@@ -497,17 +573,29 @@ export function useHybridStreams(
   }, [key]);
 
   useEffect(() => {
+    let cancelled = false;
+
     if (!enabled) {
-      setResolved({ candidates: [], errors: [] });
+      setResolved({ key: "", payload: EMPTY_HYBRID_PAYLOAD });
       setLoading(false);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     const hit = hybridCache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-      setResolved(hit.payload);
+      setResolved({ key, payload: hit.payload });
       setLoading(false);
-      return;
+      if (
+        canUseAndroidExoPlayer() &&
+        hit.payload.candidates.some((c) => c.streamUrl?.startsWith(EMBEDDED_TORRSERVER_URL))
+      ) {
+        void ensureAndroidTorrServer();
+      }
+      return () => {
+        cancelled = true;
+      };
     }
 
     let pending = hybridInFlight.get(key);
@@ -518,33 +606,40 @@ export function useHybridStreams(
       hybridInFlight.set(key, pending);
     }
 
+    setResolved({ key: "", payload: EMPTY_HYBRID_PAYLOAD });
     setLoading(true);
 
     pending
       .then((payload) => {
         hybridCache.set(key, { at: Date.now(), payload });
-        if (alive.current) {
-          setResolved(payload);
+        if (!cancelled && alive.current) {
+          setResolved({ key, payload });
           setLoading(false);
         }
       })
       .catch(() => {
-        if (alive.current) {
-          setResolved({ candidates: [], errors: [] });
+        if (!cancelled && alive.current) {
+          setResolved({ key, payload: EMPTY_HYBRID_PAYLOAD });
           setLoading(false);
         }
       });
+
+    return () => {
+      cancelled = true;
+    };
     // `key` resume item, episodio y configuración relevante; los objetos cambian por render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled, refreshTick]);
 
-  const playableCandidates = resolved.candidates.filter((c) => Boolean(c.streamUrl));
+  const isCurrent = resolved.key === key;
+  const activePayload = isCurrent ? resolved.payload : EMPTY_HYBRID_PAYLOAD;
+  const playableCandidates = activePayload.candidates.filter((c) => Boolean(c.streamUrl));
 
   return {
-    candidates: resolved.candidates,
+    candidates: activePayload.candidates,
     playableCandidates,
-    loading,
-    errors: resolved.errors,
+    loading: enabled && (!isCurrent || loading),
+    errors: activePayload.errors,
     hasConfiguredSources,
     hasLocalEngine,
     refresh,

@@ -26,7 +26,7 @@ const LANG_SPANISH_RE = /\bspanish\b|español/i;
 const LANG_DUAL_RE = /\bdual\b|\bmulti\b/i;
 const LANG_ENGLISH_RE = /\beng\b|\benglish\b|🇺🇸|🇬🇧/i;
 const FOREIGN_NON_ES_RE =
-  /🇵🇹|🇧🇷|🇫🇷|🇷🇺|🇩🇪|🇮🇹|🇵🇱|🇺🇦|🇹🇷|🇮🇳|🇯🇵|🇰🇷|comandotorrents|bludv|vacatorrent|rutracker|rutor|torrent9/i;
+  /🇵🇹|🇧🇷|🇫🇷|🇷🇺|🇩🇪|🇮🇹|🇵🇱|🇺🇦|🇹🇷|🇮🇳|🇯🇵|🇰🇷|comandotorrents|bludv|vacatorrent|rutracker|rutor|torrent9|\b(hindi|dublado|vostfr|truefrench|pt[-_]?br|rus|ukr)\b/i;
 const MEGA_PACK_RE =
   /\b(complete|completa|1ª?\s*a\s*\d+|s01[-\s]*s0\d|season\s*1[-\s]*\d|temporada\s*completa)\b/i;
 
@@ -233,6 +233,23 @@ export function buildHumanLabel(
   return parts.length > 0 ? parts.join(" · ") : addonName;
 }
 
+function hasSpanishAudioTag(meta: ParsedStreamMetadata): boolean {
+  return (
+    meta.audioLanguages.includes("latino") ||
+    meta.audioLanguages.includes("castellano") ||
+    meta.audioLanguages.includes("spanish")
+  );
+}
+
+function isPureSpanishAudio(meta: ParsedStreamMetadata): boolean {
+  return (
+    hasSpanishAudioTag(meta) &&
+    !meta.audioLanguages.includes("dual") &&
+    !meta.audioLanguages.includes("english") &&
+    !meta.hasForeignNonEs
+  );
+}
+
 export function buildBadges(
   meta: ParsedStreamMetadata,
   sourceType: PlayableStreamCandidate["sourceType"],
@@ -246,10 +263,14 @@ export function buildBadges(
   if (meta.hdr) badges.push(HDR_LABELS[meta.hdr]);
   if (meta.isCam) badges.push("CAM");
 
-  for (const lang of meta.audioLanguages) {
-    const label = AUDIO_LABELS[lang];
-    if (label && !badges.includes(label)) {
-      badges.push(label);
+  if (isPureSpanishAudio(meta)) {
+    badges.push(meta.audioLanguages.includes("latino") ? "Solo Latino" : "Solo Español");
+  } else {
+    for (const lang of meta.audioLanguages) {
+      const label = AUDIO_LABELS[lang];
+      if (label && !badges.includes(label)) {
+        badges.push(label);
+      }
     }
   }
 
@@ -280,10 +301,10 @@ const RESOLUTION_SCORES: Record<
   PlaybackPreferences["quality"],
   Partial<Record<StreamResolution, number>>
 > = {
-  "4k": { "4k": 220, "1080p": 140, "720p": 60 },
-  "1080p": { "1080p": 220, "4k": 160, "720p": 90 },
-  "720p": { "720p": 220, "1080p": 140, "4k": 40 },
-  auto: { "1080p": 200, "4k": 180, "720p": 120 },
+  "4k": { "4k": 320, "1080p": 150, "720p": 40, sd: -120 },
+  "1080p": { "1080p": 320, "720p": 170, "4k": 90, sd: -100 },
+  "720p": { "720p": 320, "1080p": 150, sd: 20, "4k": -60 },
+  auto: { "1080p": 280, "720p": 220, "4k": 110, sd: -80 },
 };
 
 export function scoreStreamCandidate(
@@ -298,29 +319,71 @@ export function scoreStreamCandidate(
 
   if (sourceType === "jellyfin") score += 1000;
   if (playableNow) score += 500;
-  if (meta.isCam && prefs.excludeCam) score -= 700;
+  if (meta.isCam && prefs.excludeCam) score -= 800;
 
-  score += RESOLUTION_SCORES[prefs.quality]?.[meta.resolution] ?? 0;
-
-  const langs = meta.audioLanguages;
-  if (prefs.audio === "latino") {
-    if (langs.includes("latino")) score += 360;
-    else if (langs.includes("spanish")) score += 290;
-    else if (langs.includes("castellano")) score += 200;
-    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
-  } else if (prefs.audio === "castellano") {
-    if (langs.includes("castellano")) score += 360;
-    else if (langs.includes("spanish")) score += 290;
-    else if (langs.includes("latino")) score += 200;
-    else if (langs.includes("dual") && !meta.hasForeignNonEs) score += 40;
-  } else if (prefs.audio === "original" && langs.includes("english")) {
-    score += 220;
+  // 1. Calidad configurada por el usuario (o perfil liviano en Modo Ahorro)
+  const dataSaver = Boolean(prefs.dataSaver);
+  if (dataSaver) {
+    const saverRes: Partial<Record<StreamResolution, number>> = {
+      "720p": 320,
+      "1080p": 250,
+      sd: 40,
+      "4k": -280,
+    };
+    score += saverRes[meta.resolution] ?? 0;
+  } else {
+    score += RESOLUTION_SCORES[prefs.quality]?.[meta.resolution] ?? 0;
   }
 
-  if (meta.isDirectHttp) score += 120;
+  // 2. Idioma preferido del usuario (prioridad fuerte para pureza en español sobre Dual/extranjeros)
+  const langs = meta.audioLanguages;
+  const hasLatino = langs.includes("latino");
+  const hasCastellano = langs.includes("castellano");
+  const hasGenericSpanish = langs.includes("spanish");
+  const hasSpanish = hasLatino || hasCastellano || hasGenericSpanish;
+  const hasDual = langs.includes("dual");
+  const hasEnglish = langs.includes("english");
+  const isPureSpanish = hasSpanish && !hasDual && !hasEnglish && !meta.hasForeignNonEs;
+  const isHealthyForPurity =
+    meta.isDirectHttp || meta.seeders === undefined || meta.seeders >= 5;
+
+  if (prefs.audio === "latino") {
+    if (hasLatino) score += 560;
+    else if (hasGenericSpanish) score += 460;
+    else if (hasCastellano) score += 360;
+    else if (hasDual && !meta.hasForeignNonEs) score += 120;
+    else if (meta.hasForeignNonEs) score -= 260;
+    else if (hasEnglish) score -= 220;
+    else score -= 120;
+
+    if (isPureSpanish && isHealthyForPurity) {
+      score += hasLatino || (!hasCastellano && hasGenericSpanish) ? 340 : 160;
+    } else if (meta.hasForeignNonEs && (hasDual || hasSpanish)) {
+      score -= 550;
+    }
+  } else if (prefs.audio === "castellano") {
+    if (hasCastellano) score += 560;
+    else if (hasGenericSpanish) score += 460;
+    else if (hasLatino) score += 360;
+    else if (hasDual && !meta.hasForeignNonEs) score += 120;
+    else if (meta.hasForeignNonEs) score -= 260;
+    else if (hasEnglish) score -= 220;
+    else score -= 120;
+
+    if (isPureSpanish && isHealthyForPurity) {
+      score += hasCastellano || (!hasLatino && hasGenericSpanish) ? 340 : 160;
+    } else if (meta.hasForeignNonEs && (hasDual || hasSpanish)) {
+      score -= 550;
+    }
+  } else if (prefs.audio === "original") {
+    if (hasEnglish || hasDual) score += 320;
+    else if (meta.hasForeignNonEs && !hasSpanish) score -= 160;
+  }
+
+  if (meta.isDirectHttp) score += 140;
   if (isNative) {
-    // Native ExoPlayer decodes MKV/HEVC/HDR/DDP5.1 and injects custom headers directly.
-    if (meta.container === "mp4") score += 20;
+    // Native ExoPlayer + FFmpeg decodes MKV/AC3/EAC3/DTS directly.
+    if (meta.container === "mp4") score += 25;
     else if (meta.container === "hls") score += 15;
   } else {
     if (meta.container === "mp4") score += 140;
@@ -330,32 +393,51 @@ export function scoreStreamCandidate(
     if (meta.hasProxyHeaders && !hasProxyConfigured) score -= 90;
   }
 
+  // 3. Salud real de seeds (gate estricto contra torrents fantasma/muertos) + preferencia por archivo liviano
   if (!meta.isDirectHttp) {
     if (meta.seeders === 0) {
-      score -= 900;
+      score -= 1200;
     } else if (typeof meta.seeders === "number") {
-      if (meta.seeders === 1) score -= 650;
-      else if (meta.seeders <= 4) score -= 480;
-      else if (meta.seeders <= 9) score -= 160;
-      else if (meta.seeders < 20) score += 40;
-      else score += Math.min(280, Math.round(Math.log10(meta.seeders + 1) * 100));
+      if (meta.seeders === 1) score -= 850;
+      else if (meta.seeders <= 4) score -= 620;
+      else if (meta.seeders <= 9) score -= 220;
+      else if (meta.seeders < 20) score += 60;
+      else score += 120 + Math.min(180, Math.round(Math.log10(meta.seeders) * 75));
     }
     if (typeof meta.sizeBytes === "number" && meta.sizeBytes > 0) {
       const gb = meta.sizeBytes / GB_BYTES;
-      if (gb <= 3) score += 110;
-      else if (gb <= 6) score += 70;
-      else if (gb <= 14) score += 20;
-      else if (gb <= 25) score -= 60;
-      else score -= 200;
+      if (dataSaver) {
+        if (gb <= 0.9) score += 300;
+        else if (gb <= 1.6) score += 220;
+        else if (gb <= 2.5) score += 90;
+        else if (gb <= 4.5) score -= 140;
+        else if (gb <= 8) score -= 320;
+        else score -= 520;
+      } else {
+        if (gb <= 1.2) score += 200;
+        else if (gb <= 2.5) score += 150;
+        else if (gb <= 4.5) score += 95;
+        else if (gb <= 8) score += 35;
+        else if (gb <= 15) score -= 40;
+        else score -= 180;
+      }
     }
-    if (meta.isRemuxOrSurround) score -= 90;
-    if (meta.isMegaPack) score -= 60;
+    if (meta.isRemuxOrSurround) score -= dataSaver ? 260 : 120;
+    if (meta.isMegaPack) score -= 80;
   } else if (typeof meta.seeders === "number" && meta.seeders > 0) {
     score += Math.min(100, Math.round(Math.log10(meta.seeders + 1) * 45));
   }
-  if (meta.codec === "x264") score += 25;
+  if (meta.codec === "x264") score += 55;
+  else if (meta.codec === "HEVC") score -= dataSaver ? 10 : 35;
 
   return score;
+}
+
+function isHealthySpanishCandidate(candidate: PlayableStreamCandidate): boolean {
+  if (!candidate.streamUrl) return false;
+  if (!hasSpanishAudioTag(candidate.meta)) return false;
+  if (candidate.meta.isDirectHttp) return true;
+  return typeof candidate.meta.seeders === "number" && candidate.meta.seeders >= 3;
 }
 
 export function rankStreamCandidates(
@@ -363,18 +445,35 @@ export function rankStreamCandidates(
   prefs: PlaybackPreferences,
   hasProxyConfigured = false,
   isNative = false,
+  audioPref?: PlaybackPreferences["audio"],
 ): PlayableStreamCandidate[] {
-  return candidates
+  const effectiveAudio = audioPref ?? prefs.audio;
+  const effectivePrefs =
+    effectiveAudio === prefs.audio ? prefs : { ...prefs, audio: effectiveAudio };
+
+  const ranked = candidates
     .map((candidate) => ({
       ...candidate,
       score: scoreStreamCandidate(
         candidate.meta,
         Boolean(candidate.streamUrl),
         candidate.sourceType,
-        prefs,
+        effectivePrefs,
         hasProxyConfigured,
         isNative,
       ),
     }))
     .sort((a, b) => b.score - a.score);
+
+  if (
+    (effectiveAudio === "latino" || effectiveAudio === "castellano") &&
+    ranked.some(isHealthySpanishCandidate)
+  ) {
+    return ranked.filter(
+      (candidate) =>
+        hasSpanishAudioTag(candidate.meta) || candidate.sourceType === "jellyfin",
+    );
+  }
+
+  return ranked;
 }

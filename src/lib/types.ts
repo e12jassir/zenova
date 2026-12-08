@@ -64,6 +64,7 @@ export interface Profile {
   id: string;
   name: string;
   avatar: number;
+  avatarId?: string;
   avatarImage?: string;
   universeId?: string;
   kids: boolean;
@@ -104,6 +105,7 @@ export interface PlaybackPreferences {
   audio: PreferredAudio;
   excludeCam: boolean;
   autoPick: boolean;
+  dataSaver?: boolean;
 }
 
 export interface ProfileSettings {

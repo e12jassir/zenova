@@ -73,6 +73,7 @@ export interface PlayableStreamCandidate {
   readonly kind: "hls" | "mp4";
   readonly infoHash?: string;
   readonly fileIdx?: number;
+  readonly filename?: string;
   readonly requiresLocalEngine: boolean;
   readonly requiresProxy: boolean;
   readonly requestHeaders?: Readonly<Record<string, string>>;

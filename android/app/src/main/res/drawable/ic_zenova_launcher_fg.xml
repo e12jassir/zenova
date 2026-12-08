@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top alabaster bar of Zenova Z (centered in 108dp adaptive safe zone) -->
+    <path
+        android:fillColor="#F5EDE2"
+        android:pathData="M31.5,31.5H69.6L62.4,41.1H31.5V31.5Z" />
+    <!-- Bottom alabaster bar -->
+    <path
+        android:fillColor="#F5EDE2"
+        android:pathData="M45.6,66.9H76.5V76.5H38.4L45.6,66.9Z" />
+    <!-- Luminous crimson-to-amber diagonal beam -->
+    <path android:pathData="M63.9,31.5H76.5L44.1,76.5H31.5L63.9,31.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="74"
+                android:startY="31"
+                android:endX="33"
+                android:endY="77"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFF1D6" />
+                <item android:offset="0.45" android:color="#FFF0A640" />
+                <item android:offset="1.0" android:color="#FFE11D48" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

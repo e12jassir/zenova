@@ -89,6 +89,11 @@ export function normalizeCloudState(raw: unknown): CloudState {
   const data: Record<string, ProfileData> = {};
 
   for (const p of profiles) {
+    if (p.avatarId !== undefined) {
+      if (typeof p.avatarId !== "string" || !/^[a-z0-9-]{2,40}$/.test(p.avatarId)) {
+        delete p.avatarId;
+      }
+    }
     if (typeof p.avatarImage === "string") {
       const validImg =
         /^data:image\/(webp|jpeg|png);base64,/i.test(p.avatarImage) && p.avatarImage.length <= 65_536;
@@ -326,14 +331,49 @@ export const actions = {
           position,
           duration,
           completed,
-          ...(episode ?? {}),
+          ...(episode !== undefined ? episode : {}),
         },
       },
       history: { ...d.history, [item.id]: Date.now() },
       watchedEpisodes:
-        episode && completed
+        episode !== undefined && completed
           ? { ...d.watchedEpisodes, [episodeKey(item.id, episode.season, episode.episode)]: true }
           : d.watchedEpisodes,
+      meta: remember(d, item),
+    }));
+  },
+  advanceSeriesProgress(item: MediaItem, completedEp: EpisodePointer, nextEp?: EpisodePointer) {
+    const estDuration = (item.runtimeMinutes ?? 45) * 60;
+    const now = Date.now();
+    updateData((d) => ({
+      ...d,
+      watchedEpisodes: {
+        ...d.watchedEpisodes,
+        [episodeKey(item.id, completedEp.season, completedEp.episode)]: true,
+      },
+      progress: {
+        ...d.progress,
+        [item.id]: nextEp
+          ? {
+              type: "series",
+              updatedAt: now,
+              position: 0,
+              duration: estDuration,
+              completed: false,
+              season: nextEp.season,
+              episode: nextEp.episode,
+            }
+          : {
+              type: "series",
+              updatedAt: now,
+              position: estDuration,
+              duration: estDuration,
+              completed: true,
+              season: completedEp.season,
+              episode: completedEp.episode,
+            },
+      },
+      history: { ...d.history, [item.id]: now },
       meta: remember(d, item),
     }));
   },

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canUseAndroidExoPlayer, exitAndroidApp } from "./android-player";
 import { navigate, useRoute } from "./router";
+import { appStore } from "./store";
 import { isTvMode } from "./tv-mode";
 import { ui, uiStore } from "./ui";
 
@@ -131,11 +132,10 @@ function focusElement(el: HTMLElement, options?: { rememberContent?: boolean }):
   }
 }
 
-function buildRows(root: ParentNode, excludeRoot?: Element | null): LogicalRow[] {
+function buildRows(root: ParentNode): LogicalRow[] {
   const rows: LogicalRow[] = [];
 
   for (const rowEl of root.querySelectorAll<HTMLElement>("[data-tv-row]")) {
-    if (excludeRoot?.contains(rowEl)) continue;
     if (!isVisible(rowEl)) continue;
     const items = getFocusableElements(rowEl);
     if (items.length === 0) continue;
@@ -148,7 +148,7 @@ function buildRows(root: ParentNode, excludeRoot?: Element | null): LogicalRow[]
   }
 
   const ungrouped = getFocusableElements(root)
-    .filter((el) => !excludeRoot?.contains(el) && !el.closest("[data-tv-row]"))
+    .filter((el) => !el.closest("[data-tv-row]"))
     .map((el) => ({ el, rect: el.getBoundingClientRect() }))
     .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
 
@@ -259,7 +259,32 @@ function moveWithinRows(
 
 function stepDirection(dir: Direction, isRepeat: boolean): void {
   document.documentElement.dataset.tvNav = "true";
-  if (uiStore.get().player) return;
+  if (uiStore.get().player) {
+    const playerScopes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-player-drawer="true"], [data-player-selector="true"]',
+      ),
+    ).filter(isVisible);
+    if (playerScopes.length === 0) return;
+
+    const now = Date.now();
+    if (isRepeat && now - lastStepAt < 90) return;
+    lastStepAt = now;
+
+    const scope = playerScopes[playerScopes.length - 1];
+    const rows = buildRows(scope);
+    if (rows.length === 0) return;
+
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const pos = active && scope.contains(active) ? findItemInRows(rows, active) : null;
+    if (!pos || !active) {
+      focusElement(rows[0].items[0]);
+      return;
+    }
+
+    moveWithinRows(rows, pos, active, dir, false);
+    return;
+  }
 
   const now = Date.now();
   if (isRepeat && now - lastStepAt < 90) return;
@@ -270,7 +295,7 @@ function stepDirection(dir: Direction, isRepeat: boolean): void {
     return;
   }
 
-  // Zone 1: Active modal/dialog (traps navigation, never escapes to sidebar)
+  // Zone 1: Active modal/dialog (traps navigation)
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
     isVisible,
   );
@@ -289,38 +314,8 @@ function stepDirection(dir: Direction, isRepeat: boolean): void {
     return;
   }
 
-  // Zone 2: Sidebar
-  const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
-  if (sidebar && isVisible(sidebar) && active && sidebar.contains(active)) {
-    if (dir === "left") return;
-    if (dir === "right") {
-      if (lastContentFocus && isVisible(lastContentFocus) && !sidebar.contains(lastContentFocus)) {
-        focusElement(lastContentFocus, { rememberContent: true });
-      } else {
-        const contentRows = buildRows(document, sidebar);
-        const first = contentRows[0]?.items[0];
-        if (first) {
-          focusElement(first, { rememberContent: true });
-        }
-      }
-      return;
-    }
-
-    const sideItems = getFocusableElements(sidebar);
-    const idx = sideItems.indexOf(active);
-    if (idx === -1) {
-      if (sideItems[0]) focusElement(sideItems[0]);
-      return;
-    }
-    const nextIdx = dir === "down" ? idx + 1 : idx - 1;
-    if (nextIdx >= 0 && nextIdx < sideItems.length) {
-      focusElement(sideItems[nextIdx]);
-    }
-    return;
-  }
-
-  // Zone 3: Content Rows
-  const rows = buildRows(document, sidebar);
+  // Zone 2: Content Rows
+  const rows = buildRows(document);
   if (rows.length === 0) return;
 
   const pos = findItemInRows(rows, active);
@@ -336,16 +331,7 @@ function stepDirection(dir: Direction, isRepeat: boolean): void {
     return;
   }
 
-  if (!moveWithinRows(rows, pos, active, dir, true) && sidebar && isVisible(sidebar)) {
-    lastContentFocus = active;
-    const currentNav = sidebar.querySelector<HTMLElement>('[aria-current="page"]');
-    const target =
-      (currentNav && isVisible(currentNav) ? currentNav : null) ??
-      getFocusableElements(sidebar)[0];
-    if (target) {
-      focusElement(target);
-    }
-  }
+  moveWithinRows(rows, pos, active, dir, true);
 }
 
 /**
@@ -374,7 +360,11 @@ export function useTvNavigation() {
     const handleAndroidBack = () => {
       const state = uiStore.get();
       if (state.player) {
-        ui.closePlayer();
+        const ev = new CustomEvent("zenova:player-back", { cancelable: true });
+        window.dispatchEvent(ev);
+        if (!ev.defaultPrevented) {
+          ui.closePlayer();
+        }
         return;
       }
       if (state.pinRequest) {
@@ -397,8 +387,16 @@ export function useTvNavigation() {
         ui.closeDetails();
         return;
       }
-      if (routeNameRef.current !== "home") {
-        navigate({ name: "home" });
+      if (!appStore.get().activeProfileId) {
+        const ev = new CustomEvent("zenova:gate-back", { cancelable: true });
+        window.dispatchEvent(ev);
+        if (ev.defaultPrevented) return;
+      } else if (routeNameRef.current !== "home") {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          navigate({ name: "home" });
+        }
         return;
       }
 
@@ -532,8 +530,7 @@ export function useTvNavigation() {
     };
 
     const focusPrimaryContent = () => {
-      const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
-      const rows = buildRows(document, sidebar);
+      const rows = buildRows(document);
       const first = findFirstPrimaryItem(rows);
       if (first) {
         focusElement(first, { rememberContent: true });
@@ -541,12 +538,7 @@ export function useTvNavigation() {
     };
 
     const restoreContentFocus = () => {
-      const sidebar = document.querySelector<HTMLElement>("[data-tv-sidebar]");
-      if (
-        lastContentFocus &&
-        isVisible(lastContentFocus) &&
-        (!sidebar || !sidebar.contains(lastContentFocus))
-      ) {
+      if (lastContentFocus && isVisible(lastContentFocus)) {
         focusElement(lastContentFocus, { rememberContent: true });
         return;
       }

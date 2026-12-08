@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Soft warm halo behind emblem -->
+    <path android:pathData="M44,44h200v200h-200z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="144"
+                android:centerY="144"
+                android:gradientRadius="96"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#4DF0A640" />
+                <item android:offset="0.52" android:color="#2AE11D48" />
+                <item android:offset="1.0" android:color="#00070606" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Rounded obsidian badge (96x96 centered at 144,144 -> 96..192) -->
+    <path
+        android:pathData="M120,96h48c13.25,0 24,10.75 24,24v48c0,13.25 -10.75,24 -24,24h-48c-13.25,0 -24,-10.75 -24,-24v-48c0,-13.25 10.75,-24 24,-24z"
+        android:strokeWidth="2">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="100"
+                android:startY="100"
+                android:endX="188"
+                android:endY="188"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF231614" />
+                <item android:offset="1.0" android:color="#FF0C0908" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="96"
+                android:startY="96"
+                android:endX="192"
+                android:endY="192"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#73FFE0AD" />
+                <item android:offset="0.5" android:color="#59E11D48" />
+                <item android:offset="1.0" android:color="#1FF0A640" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top alabaster bar -->
+    <path
+        android:fillColor="#F5EDE2"
+        android:pathData="M121.5,121.5H159.6L152.4,131.1H121.5V121.5Z" />
+    <!-- Bottom alabaster bar -->
+    <path
+        android:fillColor="#F5EDE2"
+        android:pathData="M135.6,156.9H166.5V166.5H128.4L135.6,156.9Z" />
+    <!-- Luminous diagonal beam -->
+    <path android:pathData="M153.9,121.5H166.5L134.1,166.5H121.5L153.9,121.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="166"
+                android:startY="121"
+                android:endX="122"
+                android:endY="167"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFF1D6" />
+                <item android:offset="0.45" android:color="#FFF0A640" />
+                <item android:offset="1.0" android:color="#FFE11D48" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

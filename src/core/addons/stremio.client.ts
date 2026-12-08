@@ -1,3 +1,4 @@
+import type { ResolvedStreamSubtitle } from "../../lib/native-stream";
 import { isNativeApp } from "../../lib/api";
 import type {
   EpisodePointer,
@@ -306,6 +307,7 @@ function mapRawStreamToCandidate(
     kind,
     infoHash: infoHash || undefined,
     fileIdx: raw.fileIdx,
+    filename: raw.behaviorHints?.filename?.trim() || undefined,
     requiresLocalEngine,
     requiresProxy,
     requestHeaders: hasProxyHeaders ? proxyRequestHeaders : undefined,
@@ -321,39 +323,69 @@ function normalizeAddonBaseUrl(
   addon: StremioAddonConfig,
   prefs?: PlaybackPreferences,
 ): string {
-  let base = manifestBaseUrl(manifestUrl);
+  const base = manifestBaseUrl(manifestUrl);
   const isTorrentio = /^https?:\/\/torrentio\.strem\.fun(?:\/|$)/i.test(base);
   const isDefaultAddon = addon.id.startsWith("default-addon-");
-  const hasLanguageSegment = base.includes("/language=");
-
-  if (!isTorrentio || (!isDefaultAddon && hasLanguageSegment)) {
-    return base;
-  }
-
   const audio = prefs?.audio;
-  if (audio === "latino") {
-    if (/\/language=[^/]+/i.test(base)) {
-      if (isDefaultAddon) {
-        base = base.replace(/\/language=[^/]+/i, "/language=latino,spanish");
+  const targetLangParam =
+    audio === "latino"
+      ? "language=latino,spanish"
+      : audio === "castellano"
+        ? "language=spanish,latino"
+        : null;
+
+  const updateSegment = (segment: string): string | null => {
+    const cleanSegment = segment.replace(/^\/+|\/+$/g, "");
+    const hasLanguageSegment = /(?:^|\|)language=[^/|]+/i.test(cleanSegment);
+    if (!isTorrentio || (!isDefaultAddon && hasLanguageSegment)) {
+      return null;
+    }
+
+    if (targetLangParam) {
+      if (hasLanguageSegment) {
+        return cleanSegment.replace(/(^|\|)language=[^/|]+/i, `$1${targetLangParam}`);
       }
-    } else {
-      base = `${base}/language=latino,spanish`;
+      return cleanSegment ? `${cleanSegment}|${targetLangParam}` : targetLangParam;
     }
-  } else if (audio === "castellano") {
-    if (/\/language=[^/]+/i.test(base)) {
-      if (isDefaultAddon) {
-        base = base.replace(/\/language=[^/]+/i, "/language=spanish,latino");
-      }
-    } else {
-      base = `${base}/language=spanish,latino`;
+
+    if ((audio === "original" || audio === "any") && isDefaultAddon && hasLanguageSegment) {
+      return cleanSegment
+        .replace(/(?:^|\|)language=[^/|]+/gi, "")
+        .replace(/^\|+|\|+$/g, "")
+        .replace(/\|{2,}/g, "|");
     }
-  } else if (audio === "original" || audio === "any") {
-    if (isDefaultAddon) {
-      base = base.replace(/\/language=[^/]+/i, "");
-    }
+
+    return cleanSegment;
+  };
+
+  try {
+    const parsed = new URL(base);
+    const nextSegment = updateSegment(parsed.pathname);
+    if (nextSegment === null) return base;
+    parsed.pathname = nextSegment ? `/${nextSegment}` : "";
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    const protoMatch = /^(https?:\/\/[^/]+)(.*)$/i.exec(base);
+    if (!protoMatch) return base;
+    const [, origin, restPath] = protoMatch;
+    const nextSegment = updateSegment(restPath);
+    if (nextSegment === null) return base;
+    return (nextSegment ? `${origin}/${nextSegment}` : origin).replace(/\/+$/, "");
+  }
+}
+
+async function fetchStreamEndpoint(endpoint: string): Promise<StremioRawStream[]> {
+  const response = await fetch(endpoint, {
+    signal: AbortSignal.timeout(STREAM_QUERY_TIMEOUT_MS),
+    headers: { Accept: "application/json" },
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
   }
 
-  return base.replace(/\/+$/, "");
+  const payload = (await response.json()) as StremioStreamResponse;
+  return Array.isArray(payload.streams) ? payload.streams : [];
 }
 
 async function querySingleAddon(
@@ -365,19 +397,43 @@ async function querySingleAddon(
   prefs: PlaybackPreferences,
 ): Promise<PlayableStreamCandidate[]> {
   const base = normalizeAddonBaseUrl(addon.manifestUrl, addon, prefs);
-  const endpoint = `${base}/stream/${item.type}/${encodeURIComponent(streamId)}.json`;
+  const encodedId = encodeURIComponent(streamId);
+  const endpoint = `${base}/stream/${item.type}/${encodedId}.json`;
 
-  const response = await fetch(endpoint, {
-    signal: AbortSignal.timeout(STREAM_QUERY_TIMEOUT_MS),
-    headers: { Accept: "application/json" },
-  });
+  let streams: StremioRawStream[] = [];
+  let lastError: unknown = null;
 
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+  try {
+    streams = await fetchStreamEndpoint(endpoint);
+  } catch (err) {
+    lastError = err;
   }
 
-  const payload = (await response.json()) as StremioStreamResponse;
-  const streams = Array.isArray(payload.streams) ? payload.streams : [];
+  // Fallback for Torrentio: if language-filtered URL timed out, failed, or returned 0 streams,
+  // retry once against the CDN-cached root endpoint (our ranker still prioritizes Latino/Spanish).
+  if (streams.length === 0 && /^https?:\/\/torrentio\.strem\.fun\//i.test(base)) {
+    const rootEndpoint = `https://torrentio.strem.fun/stream/${item.type}/${encodedId}.json`;
+    if (rootEndpoint !== endpoint) {
+      try {
+        streams = await fetchStreamEndpoint(rootEndpoint);
+        lastError = null;
+      } catch (err) {
+        lastError = lastError ?? err;
+      }
+    }
+  } else if (streams.length === 0 && lastError) {
+    // One fast retry for transient network hiccups on non-Torrentio addons
+    try {
+      streams = await fetchStreamEndpoint(endpoint);
+      lastError = null;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (streams.length === 0 && lastError) {
+    throw lastError;
+  }
 
   return streams
     .map((raw, index) =>
@@ -445,4 +501,217 @@ export async function queryStremioAddons(
   });
 
   return { candidates, errors };
+}
+
+const SUBTITLES_TIMEOUT_MS = 6000;
+const MAX_EXTERNAL_SUBTITLES = 12;
+
+interface OpenSubtitlesResponse {
+  subtitles?: Array<{
+    id?: string;
+    url?: string;
+    lang?: string;
+  }>;
+}
+
+function normalizeSubtitleTrack(rawLang: string | undefined): {
+  lang: string;
+  label: string;
+  rank: number;
+} {
+  const code = (rawLang || "").trim().toLowerCase();
+  if (
+    code === "es-419" ||
+    code === "lat" ||
+    code === "es-la" ||
+    code === "es-mx" ||
+    code === "spl"
+  ) {
+    return { lang: "es", label: "Español (Latam)", rank: 0 };
+  }
+  if (code === "spa" || code === "es" || code === "es-es") {
+    return { lang: "es", label: "Español", rank: 0 };
+  }
+  if (code === "eng" || code === "en" || code === "en-us" || code === "en-gb") {
+    return { lang: "en", label: "English", rank: 1 };
+  }
+  if (code === "pob" || code === "pt-br") {
+    return { lang: "pt-BR", label: "Português (Brasil)", rank: 2 };
+  }
+  if (code === "por" || code === "pt") {
+    return { lang: "pt", label: "Português", rank: 2 };
+  }
+  if (code === "fre" || code === "fra" || code === "fr") {
+    return { lang: "fr", label: "Français", rank: 2 };
+  }
+  if (code === "ger" || code === "deu" || code === "de") {
+    return { lang: "de", label: "Deutsch", rank: 2 };
+  }
+  if (code === "ita" || code === "it") {
+    return { lang: "it", label: "Italiano", rank: 2 };
+  }
+  return {
+    lang: code ? code.slice(0, 8) : "und",
+    label: code ? code.toUpperCase() : "Subtítulo",
+    rank: 2,
+  };
+}
+
+export async function fetchStremioSubtitles(
+  type: "movie" | "series",
+  imdbId: string,
+  episode?: EpisodePointer,
+): Promise<ResolvedStreamSubtitle[]> {
+  const cleanId = imdbId.trim();
+  if (!cleanId) return [];
+
+  const streamId =
+    type === "series"
+      ? `${cleanId}:${episode?.season ?? 1}:${episode?.episode ?? 1}`
+      : cleanId;
+  const endpoint = `https://opensubtitles-v3.strem.io/subtitles/${type}/${encodeURIComponent(streamId)}.json`;
+
+  try {
+    const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(SUBTITLES_TIMEOUT_MS),
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return [];
+
+    const payload = (await response.json()) as OpenSubtitlesResponse;
+    if (!Array.isArray(payload.subtitles)) return [];
+
+    const seenUrls = new Set<string>();
+    const normalized: Array<{ track: ResolvedStreamSubtitle; rank: number; order: number }> = [];
+
+    for (const sub of payload.subtitles) {
+      const url = typeof sub?.url === "string" ? sub.url.trim() : "";
+      if (!url || !/^https?:\/\//i.test(url) || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+
+      const { lang, label, rank } = normalizeSubtitleTrack(sub.lang);
+      normalized.push({
+        track: { url, lang, label },
+        rank,
+        order: normalized.length,
+      });
+    }
+
+    normalized.sort((a, b) => a.rank - b.rank || a.order - b.order);
+    return normalized.slice(0, MAX_EXTERNAL_SUBTITLES).map((entry) => entry.track);
+  } catch {
+    return [];
+  }
+}
+
+const VIDEO_FILE_RE = /\.(mkv|mp4|avi|mov|m4v|webm|ts|m2ts)$/i;
+const SAMPLE_FILE_RE = /\bsample\b/i;
+
+function basenameOf(filePath: string): string {
+  const parts = filePath.split(/[/\\]/);
+  return parts[parts.length - 1] ?? filePath;
+}
+
+function normalizeFilenameForMatch(name: string): string {
+  return name.toLowerCase().replace(/[._\-\s]+/g, " ").trim();
+}
+
+export function matchTorrServerFileId(
+  files: ReadonlyArray<{ id: number; path: string; length?: number }>,
+  opts: {
+    targetFilename?: string;
+    season?: number;
+    episode?: number;
+    isMovie: boolean;
+    fallbackFileIdx?: number;
+  },
+): number | null {
+  const videoFiles = files.filter((f) => VIDEO_FILE_RE.test(f.path));
+  if (videoFiles.length === 0) return null;
+
+  const nonSample = videoFiles.filter((f) => !SAMPLE_FILE_RE.test(f.path));
+  const candidates = nonSample.length > 0 ? nonSample : videoFiles;
+
+  const targetRaw = opts.targetFilename?.trim();
+  if (targetRaw) {
+    const targetBase = basenameOf(targetRaw).trim().toLowerCase();
+    if (targetBase) {
+      const exact = candidates.find(
+        (f) => basenameOf(f.path).trim().toLowerCase() === targetBase,
+      );
+      if (exact) return exact.id;
+
+      const targetNorm = normalizeFilenameForMatch(targetBase);
+      const normMatch = candidates.find(
+        (f) => normalizeFilenameForMatch(basenameOf(f.path)) === targetNorm,
+      );
+      if (normMatch) return normMatch.id;
+    }
+  }
+
+  if (!opts.isMovie && opts.season !== undefined && opts.episode !== undefined) {
+    const s = opts.season;
+    const e = opts.episode;
+    const patterns = [
+      new RegExp(`(?:^|[^a-z0-9])s0?${s}[ ._-]*e0?${e}(?!\\d)`, "i"),
+      new RegExp(`(?:^|[^a-z0-9])${s}x0?${e}(?!\\d)`, "i"),
+      new RegExp(`cap\\.?\\s*${s}${String(e).padStart(2, "0")}(?!\\d)`, "i"),
+      new RegExp(`season\\s*0?${s}.*?(?:ep(?:isode)?|e)\\s*0?${e}(?!\\d)`, "i"),
+    ];
+
+    for (const pattern of patterns) {
+      const byBase = candidates.find((f) => pattern.test(basenameOf(f.path)));
+      if (byBase) return byBase.id;
+      const byPath = candidates.find((f) => pattern.test(f.path));
+      if (byPath) return byPath.id;
+    }
+
+    const detectedSeasons = new Set<number>();
+    for (const f of candidates) {
+      for (const match of f.path.matchAll(/(?:^|[^a-z0-9])s0*(\d+)(?=[^a-z0-9]|e\d|$)/gi)) {
+        detectedSeasons.add(Number.parseInt(match[1], 10));
+      }
+    }
+    if (detectedSeasons.size === 0 || (detectedSeasons.size === 1 && detectedSeasons.has(s))) {
+      const standaloneEp = new RegExp(`(?:^|[^a-z0-9])(?:e|ep\\.?\\s*)0?${e}(?!\\d)`, "i");
+      const byBase = candidates.find((f) => standaloneEp.test(basenameOf(f.path)));
+      if (byBase) return byBase.id;
+      const byPath = candidates.find((f) => standaloneEp.test(f.path));
+      if (byPath) return byPath.id;
+    }
+  }
+
+  if (opts.isMovie) {
+    let largest = candidates[0];
+    for (let i = 1; i < candidates.length; i++) {
+      if ((candidates[i].length ?? 0) > (largest.length ?? 0)) {
+        largest = candidates[i];
+      }
+    }
+    return largest.id;
+  }
+
+  if (opts.fallbackFileIdx !== undefined) {
+    const byIdx = candidates.find((f) => f.id === opts.fallbackFileIdx! + 1);
+    if (byIdx) return byIdx.id;
+  }
+
+  return candidates[0].id;
+}
+
+export async function dropTorrServerTorrent(engineUrl: string, hash: string): Promise<void> {
+  const base = normalizeEngineUrl(engineUrl);
+  const cleanHash = hash.trim();
+  if (!base || !cleanHash) return;
+
+  try {
+    await fetch(`${base}/torrents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "drop", hash: cleanHash }),
+      signal: AbortSignal.timeout(1500),
+    });
+  } catch {
+    // Ignore cleanup errors when TorrServer is unreachable or already stopped.
+  }
 }

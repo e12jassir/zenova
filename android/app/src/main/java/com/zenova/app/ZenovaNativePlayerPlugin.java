@@ -19,9 +19,15 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "ZenovaNativePlayer")
 public class ZenovaNativePlayerPlugin extends Plugin {
     private static final ExecutorService TORRSERVER_EXECUTOR = Executors.newSingleThreadExecutor();
+    private boolean playerActive = false;
 
     @PluginMethod
     public void play(PluginCall call) {
+        if (playerActive) {
+            call.reject("Player already active");
+            return;
+        }
+
         String url = call.getString("url");
         if (url == null || url.trim().isEmpty()) {
             call.reject("Missing required parameter: url");
@@ -43,6 +49,16 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         JSObject headers = call.getObject("headers");
         JSArray subtitles = call.getArray("subtitles");
         Double initialTimeSec = call.getDouble("initialTimeSec", 0.0);
+        Boolean hasNextEpisode = call.getBoolean("hasNextEpisode", false);
+        String nextEpisodeLabel = call.getString("nextEpisodeLabel", "");
+        Boolean hasEpisodes = call.getBoolean("hasEpisodes", false);
+        Boolean autoplayNext = call.getBoolean("autoplayNext", true);
+        String targetFilename = call.getString("targetFilename");
+        String imdbId = call.getString("imdbId");
+        Integer season = call.getInt("season", -1);
+        Integer episode = call.getInt("episode", -1);
+        Boolean isMovie = call.getBoolean("isMovie", false);
+        String torrHash = call.getString("torrHash");
 
         Intent intent = new Intent(activity, ExoPlayerActivity.class);
         intent.putExtra("url", url);
@@ -55,12 +71,29 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         intent.putExtra("headersJson", headers != null ? headers.toString() : null);
         intent.putExtra("subtitlesJson", subtitles != null ? subtitles.toString() : null);
         intent.putExtra("initialTimeSec", initialTimeSec != null ? initialTimeSec : 0.0);
+        intent.putExtra("hasNextEpisode", hasNextEpisode != null && hasNextEpisode);
+        intent.putExtra("nextEpisodeLabel", nextEpisodeLabel != null ? nextEpisodeLabel : "");
+        intent.putExtra("hasEpisodes", hasEpisodes != null && hasEpisodes);
+        intent.putExtra("autoplayNext", autoplayNext == null || autoplayNext);
+        intent.putExtra("targetFilename", targetFilename);
+        intent.putExtra("imdbId", imdbId);
+        intent.putExtra("season", season != null ? season : -1);
+        intent.putExtra("episode", episode != null ? episode : -1);
+        intent.putExtra("isMovie", isMovie != null && isMovie);
+        intent.putExtra("torrHash", torrHash);
 
-        startActivityForResult(call, intent, "onPlayerResult");
+        playerActive = true;
+        try {
+            startActivityForResult(call, intent, "onPlayerResult");
+        } catch (Exception e) {
+            playerActive = false;
+            call.reject("Failed to start player activity", e);
+        }
     }
 
     @ActivityCallback
     private void onPlayerResult(PluginCall call, ActivityResult result) {
+        playerActive = false;
         if (call == null) {
             return;
         }
@@ -71,6 +104,8 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         boolean completed = data != null && data.getBooleanExtra("completed", false);
         boolean hadError = data != null && data.getBooleanExtra("hadError", false);
         boolean switchSource = data != null && data.getBooleanExtra("switchSource", false);
+        boolean openEpisodes = data != null && data.getBooleanExtra("openEpisodes", false);
+        boolean nextEpisode = data != null && data.getBooleanExtra("nextEpisode", false);
         String errorMessage = data != null ? data.getStringExtra("errorMessage") : null;
 
         JSObject ret = new JSObject();
@@ -79,6 +114,8 @@ public class ZenovaNativePlayerPlugin extends Plugin {
         ret.put("completed", completed);
         ret.put("hadError", hadError);
         ret.put("switchSource", switchSource);
+        ret.put("openEpisodes", openEpisodes);
+        ret.put("nextEpisode", nextEpisode);
         if (errorMessage != null) {
             ret.put("errorMessage", errorMessage);
         }

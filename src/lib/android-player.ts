@@ -8,6 +8,8 @@ export interface AndroidPlaybackResult {
   hadError: boolean;
   errorMessage?: string;
   switchSource?: boolean;
+  openEpisodes?: boolean;
+  nextEpisode?: boolean;
 }
 
 export interface AndroidPlayOptions {
@@ -21,6 +23,16 @@ export interface AndroidPlayOptions {
   preferredAudio?: "latino" | "castellano" | "original" | "any";
   preferredSubtitle?: "es" | "en" | "off";
   accentColor?: string;
+  hasNextEpisode?: boolean;
+  nextEpisodeLabel?: string;
+  hasEpisodes?: boolean;
+  autoplayNext?: boolean;
+  targetFilename?: string;
+  imdbId?: string;
+  season?: number;
+  episode?: number;
+  isMovie?: boolean;
+  torrHash?: string;
 }
 
 export interface ZenovaNativePlayerPlugin {

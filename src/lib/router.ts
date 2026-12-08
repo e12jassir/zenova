@@ -71,16 +71,24 @@ export const routeHref = (route: Route): string => {
 };
 
 let current = parse(window.location.hash);
+let lastHref = window.location.hash;
 const listeners = new Set<() => void>();
-window.addEventListener("hashchange", () => {
+
+const syncFromLocation = () => {
+  if (window.location.hash === lastHref) return;
+  lastHref = window.location.hash;
   current = parse(window.location.hash);
   listeners.forEach((l) => l());
-});
+};
+
+window.addEventListener("hashchange", syncFromLocation);
+window.addEventListener("popstate", syncFromLocation);
 
 export const navigate = (route: Route, opts: { replace?: boolean } = {}) => {
   const href = routeHref(route);
   if (opts.replace) {
-    history.replaceState(null, "", href);
+    history.replaceState(history.state, "", href);
+    lastHref = window.location.hash;
     current = parse(href);
     listeners.forEach((l) => l());
   } else if (window.location.hash !== href) {

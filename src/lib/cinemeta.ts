@@ -1,4 +1,5 @@
 import { apiUrl } from "./api";
+import { enrichMetaWithSpanish, prefetchSpanishMeta } from "./es-metadata";
 import type { Episode, MediaItem, MediaType, MetaDetails } from "./types";
 
 const BASE_URL = "https://v3-cinemeta.strem.io";
@@ -72,6 +73,10 @@ const num = (v: unknown) => {
 const posInt = (v: unknown) => {
   const n = typeof v === "number" ? v : Number.parseInt(str(v), 10);
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+};
+const nonNegInt = (v: unknown) => {
+  const n = typeof v === "number" ? v : Number.parseInt(str(v), 10);
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
 };
 
 export const upgradeImageUrl = (url: string, id?: string): string => {
@@ -171,14 +176,14 @@ const toEpisodes = (raw: Raw, seriesId: string): Episode[] => {
   const out: Episode[] = [];
   for (const v of raw.videos) {
     if (!isRecord(v)) continue;
-    const season = posInt(v.season);
-    const episode = posInt(v.number) ?? posInt(v.episode);
+    const season = nonNegInt(v.season);
+    const episode = nonNegInt(v.number) ?? nonNegInt(v.episode);
     if (season === null || episode === null) continue;
     out.push({
       id: `${seriesId}:${season}:${episode}`,
       season,
       episode,
-      title: str(v.name).trim() || `Episodio ${episode}`,
+      title: str(v.name).trim() || str(v.title).trim() || `Episodio ${episode}`,
       overview: str(v.overview) || str(v.description) || undefined,
       thumbnail: str(v.thumbnail) || undefined,
       released: str(v.released) || str(v.firstAired) || undefined,
@@ -251,11 +256,16 @@ export function getCatalog(q: CatalogQuery): Promise<MediaItem[]> {
 }
 
 export async function getMeta(type: MediaType, id: string): Promise<MetaDetails> {
+  prefetchSpanishMeta(type, id);
   const raw = await load(`/meta/${type}/${encodeURIComponent(id)}.json`, (v) => v);
   if (!isRecord(raw) || !isRecord(raw.meta)) throw new Error("Metadatos no disponibles");
   const item = toItem(raw.meta, type);
   if (!item) throw new Error("Metadatos no disponibles");
-  return { item, episodes: type === "series" ? toEpisodes(raw.meta, id) : [] };
+  const base: MetaDetails = {
+    item,
+    episodes: type === "series" ? toEpisodes(raw.meta, id) : [],
+  };
+  return enrichMetaWithSpanish(base);
 }
 
 interface FuzzySearchHit {

@@ -135,6 +135,12 @@ export function sanitizeState(raw: unknown): CloudStatePayload {
       delete rec.avatarImage;
     }
     if (
+      rec.avatarId !== undefined &&
+      (typeof rec.avatarId !== "string" || !/^[a-z0-9-]{2,40}$/.test(rec.avatarId))
+    ) {
+      delete rec.avatarId;
+    }
+    if (
       rec.universeId !== undefined &&
       (typeof rec.universeId !== "string" || !/^[a-z0-9-]{2,40}$/.test(rec.universeId))
     ) {

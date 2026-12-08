@@ -7,8 +7,8 @@ android {
         applicationId "com.zenova.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 30000
+        versionName "3.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -27,6 +27,16 @@ android {
             useLegacyPackaging = true
         }
     }
+    if (project.hasProperty("abiSplits") && !"false".equalsIgnoreCase(project.property("abiSplits").toString())) {
+        splits {
+            abi {
+                enable true
+                reset()
+                include "arm64-v8a", "x86_64"
+                universalApk false
+            }
+        }
+    }
 }
 
 repositories {
@@ -41,10 +51,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    def media3Version = "1.5.1"
+    def media3Version = "1.5.0"
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
     implementation "androidx.media3:media3-ui:$media3Version"
+    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

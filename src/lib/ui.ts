@@ -9,7 +9,12 @@ export interface Toast {
 
 interface UiState {
   details: MediaItem | null;
-  player: { item: MediaItem; episode?: EpisodePointer; mode: PlayerMode } | null;
+  player: {
+    item: MediaItem;
+    episode?: EpisodePointer;
+    mode: PlayerMode;
+    initialPanel?: "servers" | "episodes";
+  } | null;
   toasts: Toast[];
   profileEditor: { profileId: string | null } | null;
   pinRequest: { profileId: string } | null;
@@ -39,8 +44,16 @@ export const ui = {
   closeDetails() {
     uiStore.set((s) => ({ ...s, details: null }));
   },
-  play(item: MediaItem, episode?: EpisodePointer, mode: PlayerMode = "stream") {
-    uiStore.set((s) => ({ ...s, player: { item, episode, mode } }));
+  play(
+    item: MediaItem,
+    episode?: EpisodePointer,
+    mode: PlayerMode = "stream",
+    opts?: { initialPanel?: "servers" | "episodes" },
+  ) {
+    uiStore.set((s) => ({
+      ...s,
+      player: { item, episode, mode, initialPanel: opts?.initialPanel },
+    }));
   },
   closePlayer() {
     uiStore.set((s) => ({ ...s, player: null }));
