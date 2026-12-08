@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "ZenovaNativePlayer")
 public class ZenovaNativePlayerPlugin extends Plugin {
     private static final ExecutorService TORRSERVER_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService DIRECT_RESOLVER_EXECUTOR = Executors.newCachedThreadPool();
     private boolean playerActive = false;
 
     @PluginMethod
@@ -173,6 +174,43 @@ public class ZenovaNativePlayerPlugin extends Plugin {
             ret.put("running", ok);
             ret.put("url", "http://127.0.0.1:8090");
             call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void resolveDirectStreams(PluginCall call) {
+        final String imdbId = call.getString("imdbId", "");
+        final String type = call.getString("type", "movie");
+        final Integer seasonVal = call.getInt("season", 1);
+        final Integer episodeVal = call.getInt("episode", 1);
+        final String preferredAudio = call.getString("preferredAudio", "latino");
+        final int season = seasonVal != null ? seasonVal : 1;
+        final int episode = episodeVal != null ? episodeVal : 1;
+
+        DIRECT_RESOLVER_EXECUTOR.execute(() -> {
+            try {
+                org.json.JSONArray streams = DirectHlsResolver.resolve(
+                    imdbId,
+                    type,
+                    season,
+                    episode,
+                    preferredAudio
+                );
+                JSArray arr = new JSArray();
+                for (int i = 0; i < streams.length(); i++) {
+                    org.json.JSONObject item = streams.optJSONObject(i);
+                    if (item != null) {
+                        arr.put(JSObject.fromJSONObject(item));
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("streams", arr);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("streams", new JSArray());
+                call.resolve(ret);
+            }
         });
     }
 }

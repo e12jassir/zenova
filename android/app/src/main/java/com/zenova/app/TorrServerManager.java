@@ -322,6 +322,340 @@ public final class TorrServerManager {
     }
 
     public static final String DEAD_SWARM_SENTINEL = "ZENOVA_DEAD_SWARM";
+    private static final long RACE_TIMEOUT_MS = 3_600L;
+    private static final long RACE_OVERTAKE_DEAD_MS = 1_400L;
+    private static final long RACE_OVERTAKE_WEAK_MS = 2_500L;
+    private static final long RACE_POLL_INTERVAL_MS = 220L;
+
+    public static final class SwarmCandidate {
+        public final int queueIndex;
+        public final String url;
+        public final String targetFilename;
+        public final String torrHash;
+
+        public SwarmCandidate(int queueIndex, String url, String targetFilename, String torrHash) {
+            this.queueIndex = queueIndex;
+            this.url = url;
+            this.targetFilename = targetFilename;
+            this.torrHash = torrHash;
+        }
+    }
+
+    public static final class SwarmRaceResult {
+        public final int winnerQueueIndex;
+        public final String resolvedUrl;
+        public final String winnerHash;
+        public final List<Integer> droppedQueueIndices;
+
+        public SwarmRaceResult(
+            int winnerQueueIndex,
+            String resolvedUrl,
+            String winnerHash,
+            List<Integer> droppedQueueIndices
+        ) {
+            this.winnerQueueIndex = winnerQueueIndex;
+            this.resolvedUrl = resolvedUrl;
+            this.winnerHash = winnerHash;
+            this.droppedQueueIndices = droppedQueueIndices;
+        }
+    }
+
+    private static final class RacerState {
+        final SwarmCandidate candidate;
+        final String magnet;
+        String hash;
+        JSONArray fileStats;
+        int connectedSeeders;
+        int activePeers;
+        int totalPeers;
+        double downloadSpeed;
+
+        RacerState(SwarmCandidate candidate, String magnet, String hash) {
+            this.candidate = candidate;
+            this.magnet = magnet;
+            this.hash = hash;
+        }
+
+        int healthScore() {
+            int score = connectedSeeders * 6 + activePeers * 2;
+            if (downloadSpeed > 20_000.0) score += 8;
+            if (fileStats != null && fileStats.length() > 0) score += 4;
+            return score;
+        }
+
+        boolean isStrongLive() {
+            return fileStats != null
+                && fileStats.length() > 0
+                && (connectedSeeders >= 2 || activePeers >= 3 || downloadSpeed > 20_000.0);
+        }
+
+        boolean hasAnyLife() {
+            return (fileStats != null && fileStats.length() > 0)
+                || connectedSeeders > 0
+                || activePeers > 0
+                || totalPeers > 0;
+        }
+    }
+
+    /**
+     * Races up to 3 P2P torrent candidates simultaneously in TorrServer (Happy Eyeballs)
+     * so dead/unseeded primary swarms never waste 15-20s in serial failover.
+     * Drops all losing racers immediately before returning.
+     */
+    public static SwarmRaceResult raceSwarmCandidates(
+        List<SwarmCandidate> candidates,
+        int season,
+        int episode,
+        boolean isMovie,
+        StatusCallback onStatus
+    ) {
+        if (candidates == null || candidates.isEmpty()) {
+            return new SwarmRaceResult(-2, DEAD_SWARM_SENTINEL, null, new ArrayList<>());
+        }
+        if (candidates.size() == 1) {
+            SwarmCandidate sole = candidates.get(0);
+            String resolved = resolveExactStreamUrl(
+                sole.url,
+                sole.targetFilename,
+                season,
+                episode,
+                isMovie,
+                sole.torrHash,
+                onStatus
+            );
+            if (DEAD_SWARM_SENTINEL.equals(resolved)) {
+                return new SwarmRaceResult(-2, DEAD_SWARM_SENTINEL, null, new ArrayList<>());
+            }
+            return new SwarmRaceResult(
+                sole.queueIndex,
+                resolved,
+                sole.torrHash != null ? sole.torrHash : extractInfoHashFromUrl(resolved),
+                new ArrayList<>()
+            );
+        }
+
+        if (!isEchoHealthy()) {
+            ensureRunning(null);
+        }
+        if (!isEchoHealthy()) {
+            SwarmCandidate first = candidates.get(0);
+            return new SwarmRaceResult(first.queueIndex, first.url, first.torrHash, new ArrayList<>());
+        }
+
+        List<RacerState> racers = new ArrayList<>();
+        Set<String> seenHashes = new HashSet<>();
+        for (SwarmCandidate c : candidates) {
+            if (c == null || c.url == null || !c.url.startsWith(BASE_URL + "/stream/")) continue;
+            String magnet;
+            try {
+                magnet = Uri.parse(c.url).getQueryParameter("link");
+            } catch (Exception e) {
+                continue;
+            }
+            if (magnet == null || magnet.trim().isEmpty()) continue;
+            String hash = (c.torrHash != null && !c.torrHash.trim().isEmpty())
+                ? c.torrHash.trim().toLowerCase(Locale.US)
+                : extractInfoHashFromUrl(c.url);
+            if (hash == null || hash.isEmpty() || !seenHashes.add(hash)) continue;
+            racers.add(new RacerState(c, magnet, hash));
+            if (racers.size() >= 3) break;
+        }
+
+        if (racers.size() <= 1) {
+            SwarmCandidate sole = racers.isEmpty() ? candidates.get(0) : racers.get(0).candidate;
+            String resolved = resolveExactStreamUrl(
+                sole.url,
+                sole.targetFilename,
+                season,
+                episode,
+                isMovie,
+                sole.torrHash,
+                onStatus
+            );
+            if (DEAD_SWARM_SENTINEL.equals(resolved)) {
+                return new SwarmRaceResult(-2, DEAD_SWARM_SENTINEL, null, new ArrayList<>());
+            }
+            return new SwarmRaceResult(
+                sole.queueIndex,
+                resolved,
+                sole.torrHash != null ? sole.torrHash : extractInfoHashFromUrl(resolved),
+                new ArrayList<>()
+            );
+        }
+
+        notifyStatus(onStatus, "Probando " + racers.size() + " fuentes P2P en paralelo…");
+
+        // Add all racers simultaneously so tracker announces run in parallel
+        List<Thread> addThreads = new ArrayList<>();
+        for (final RacerState r : racers) {
+            Thread t = new Thread(() -> {
+                try {
+                    JSONObject addPayload = new JSONObject();
+                    addPayload.put("action", "add");
+                    addPayload.put("link", r.magnet);
+                    addPayload.put("save_to_db", false);
+                    JSONObject resp = postTorrentsJson(addPayload, 1800, 2800);
+                    if (resp != null) {
+                        String respHash = resp.optString("hash", "").trim();
+                        if (!respHash.isEmpty()) r.hash = respHash.toLowerCase(Locale.US);
+                        JSONArray fs = extractFileStats(resp);
+                        if (fs != null && fs.length() > 0) r.fileStats = fs;
+                        r.connectedSeeders = resp.optInt("connected_seeders", 0);
+                        r.activePeers = resp.optInt("active_peers", 0);
+                        r.totalPeers = resp.optInt("total_peers", 0);
+                        r.downloadSpeed = resp.optDouble("download_speed", 0.0);
+                    }
+                } catch (Exception ignored) {
+                }
+            }, "torr-race-add");
+            t.start();
+            addThreads.add(t);
+        }
+        for (Thread t : addThreads) {
+            try {
+                t.join(1400L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+
+        RacerState winner = null;
+        long startedAt = System.currentTimeMillis();
+        long deadline = startedAt + RACE_TIMEOUT_MS;
+
+        while (System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted()) {
+            RacerState primary = racers.get(0);
+            if (primary.isStrongLive()) {
+                winner = primary;
+                break;
+            }
+
+            long elapsed = System.currentTimeMillis() - startedAt;
+            if (elapsed >= RACE_OVERTAKE_DEAD_MS && primary.fileStats == null
+                && primary.connectedSeeders == 0 && primary.activePeers == 0) {
+                RacerState bestAlt = findBestStrongRacer(racers, 1);
+                if (bestAlt != null) {
+                    winner = bestAlt;
+                    break;
+                }
+            }
+            if (elapsed >= RACE_OVERTAKE_WEAK_MS
+                && primary.connectedSeeders == 0 && primary.activePeers <= 1) {
+                RacerState bestAlt = findBestStrongRacer(racers, 1);
+                if (bestAlt != null) {
+                    winner = bestAlt;
+                    break;
+                }
+            }
+
+            try {
+                Thread.sleep(RACE_POLL_INTERVAL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+
+            int maxPeersSeen = 0;
+            for (RacerState r : racers) {
+                if (r.hash == null || r.hash.isEmpty()) continue;
+                try {
+                    JSONObject getPayload = new JSONObject();
+                    getPayload.put("action", "get");
+                    getPayload.put("hash", r.hash);
+                    JSONObject getResp = postTorrentsJson(getPayload, 1000, 1400);
+                    if (getResp != null) {
+                        JSONArray fs = extractFileStats(getResp);
+                        if (fs != null && fs.length() > 0) r.fileStats = fs;
+                        r.connectedSeeders = getResp.optInt("connected_seeders", r.connectedSeeders);
+                        r.activePeers = getResp.optInt("active_peers", r.activePeers);
+                        r.totalPeers = getResp.optInt("total_peers", r.totalPeers);
+                        r.downloadSpeed = getResp.optDouble("download_speed", r.downloadSpeed);
+                        int peers = extractPeerCount(getResp);
+                        if (peers > maxPeersSeen) maxPeersSeen = peers;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            if (maxPeersSeen > 0) {
+                notifyStatus(onStatus, "Conectando mejor fuente P2P (" + maxPeersSeen + " peers)…");
+            }
+        }
+
+        if (winner == null) {
+            RacerState bestWithStats = null;
+            RacerState bestAlive = null;
+            for (RacerState r : racers) {
+                if (r.fileStats != null && r.fileStats.length() > 0) {
+                    if (bestWithStats == null || r.healthScore() > bestWithStats.healthScore()) {
+                        bestWithStats = r;
+                    }
+                } else if (r.hasAnyLife()) {
+                    if (bestAlive == null || r.healthScore() > bestAlive.healthScore()) {
+                        bestAlive = r;
+                    }
+                }
+            }
+            winner = bestWithStats != null ? bestWithStats : bestAlive;
+        }
+
+        List<Integer> droppedIndices = new ArrayList<>();
+        if (winner == null) {
+            for (RacerState r : racers) {
+                dropTorrentAsync(r.hash);
+                if (r.candidate.queueIndex >= 0) {
+                    droppedIndices.add(r.candidate.queueIndex);
+                }
+            }
+            return new SwarmRaceResult(-2, DEAD_SWARM_SENTINEL, null, droppedIndices);
+        }
+
+        for (RacerState r : racers) {
+            if (r != winner) {
+                dropTorrentAsync(r.hash);
+                if (r.candidate.queueIndex >= 0 && !r.hasAnyLife()) {
+                    droppedIndices.add(r.candidate.queueIndex);
+                }
+            }
+        }
+
+        String resolvedUrl = winner.candidate.url;
+        if (winner.fileStats != null && winner.fileStats.length() > 0) {
+            int matchedId = findBestFileId(
+                winner.fileStats,
+                winner.candidate.targetFilename,
+                season,
+                episode,
+                isMovie
+            );
+            if (matchedId > 0) {
+                Matcher indexMatcher = INDEX_PARAM_PATTERN.matcher(resolvedUrl);
+                if (indexMatcher.find()) {
+                    resolvedUrl = indexMatcher.replaceFirst("$1index=" + matchedId);
+                } else {
+                    resolvedUrl = resolvedUrl + (resolvedUrl.contains("?") ? "&" : "?") + "index=" + matchedId;
+                }
+            }
+        }
+
+        return new SwarmRaceResult(
+            winner.candidate.queueIndex,
+            resolvedUrl,
+            winner.hash,
+            droppedIndices
+        );
+    }
+
+    private static RacerState findBestStrongRacer(List<RacerState> racers, int startIndex) {
+        RacerState best = null;
+        for (int i = startIndex; i < racers.size(); i++) {
+            RacerState r = racers.get(i);
+            if (r.isStrongLive() && (best == null || r.healthScore() > best.healthScore())) {
+                best = r;
+            }
+        }
+        return best;
+    }
 
     public static void warmTorrentAsync(String streamUrl) {
         if (streamUrl == null || !streamUrl.startsWith(BASE_URL + "/stream/")) {

@@ -21,7 +21,7 @@ import type {
 
 const MANIFEST_TIMEOUT_MS = 10000;
 const ENGINE_TEST_TIMEOUT_MS = 3500;
-const STREAM_QUERY_TIMEOUT_MS = 4800;
+const STREAM_QUERY_TIMEOUT_MS = 3400;
 
 /**
  * Verified live HTTP/HTTPS trackers placed FIRST so residential ISPs & CGNAT

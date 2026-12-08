@@ -53,11 +53,28 @@ export interface AndroidPlayOptions {
   fallbackSources?: AndroidFallbackSource[];
 }
 
+export interface AndroidDirectStreamEntry {
+  id: string;
+  providerName: string;
+  url: string;
+  kind: "hls" | "mp4";
+  quality?: string;
+  language?: string;
+  headers?: Record<string, string>;
+}
+
 export interface ZenovaNativePlayerPlugin {
   play(options: AndroidPlayOptions): Promise<AndroidPlaybackResult>;
   isTv(): Promise<{ isTv: boolean }>;
   exitApp(): Promise<void>;
   ensureTorrServer(): Promise<{ running: boolean; url: string }>;
+  resolveDirectStreams(options: {
+    imdbId: string;
+    type: "movie" | "series";
+    season?: number;
+    episode?: number;
+    preferredAudio?: string;
+  }): Promise<{ streams: AndroidDirectStreamEntry[] }>;
 }
 
 export const EMBEDDED_TORRSERVER_URL = "http://127.0.0.1:8090";
@@ -96,6 +113,30 @@ export async function isAndroidTv(): Promise<boolean> {
     return Boolean(res?.isTv);
   } catch {
     return false;
+  }
+}
+
+export async function resolveAndroidDirectStreams(params: {
+  imdbId: string;
+  type: "movie" | "series";
+  season?: number;
+  episode?: number;
+  preferredAudio?: string;
+}): Promise<AndroidDirectStreamEntry[]> {
+  if (!canUseAndroidExoPlayer() || !params.imdbId) {
+    return [];
+  }
+  try {
+    const timeout = new Promise<{ streams: AndroidDirectStreamEntry[] }>((resolve) => {
+      window.setTimeout(() => resolve({ streams: [] }), 4200);
+    });
+    const res = await Promise.race([
+      ZenovaNativePlayer.resolveDirectStreams(params),
+      timeout,
+    ]);
+    return Array.isArray(res?.streams) ? res.streams : [];
+  } catch {
+    return [];
   }
 }
 

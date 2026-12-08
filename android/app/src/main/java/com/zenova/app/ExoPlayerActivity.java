@@ -84,8 +84,7 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 public class ExoPlayerActivity extends AppCompatActivity {
 
-    private static final String DEFAULT_USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
+    private static final String DEFAULT_USER_AGENT = DirectHlsResolver.CHROME_UA;
     private static final String INTRODB_URL_PREFIX = "https://api.introdb.app/intro?imdb_id=";
     private static final int INTRODB_TIMEOUT_MS = 2500;
     private static final Pattern LAT_TOKEN_PATTERN =
@@ -216,6 +215,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private static final long PEER_HANDSHAKE_FAILOVER_MS = 9_500L;
     private static final long CRAWL_FAILOVER_MS = 11_000L;
     private static final double CRAWL_SPEED_THRESHOLD_BPS = 24_576.0;
+    private static final long DIRECT_HTTP_STALL_MS = 10_000L;
+    private final Runnable directHttpStallRunnable = () -> {
+        if (finished || isFinishing() || isDestroyed() || player == null) return;
+        if (isBuffering && playbackUrl != null && !playbackUrl.startsWith("http://127.0.0.1:8090/stream/")) {
+            trySwitchToNextFallback("Stream directo lento · Probando respaldo");
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -527,7 +533,10 @@ public class ExoPlayerActivity extends AppCompatActivity {
 
         playerView.setPlayer(player);
         startOverlayCheckLoopIfNeeded();
-        startCurrentSourcePlayback("Conectando P2P…");
+        String firstMsg = playbackUrl.startsWith("http://127.0.0.1:8090/stream/")
+            ? "Conectando P2P…"
+            : "Cargando stream directo…";
+        startCurrentSourcePlayback(firstMsg);
         fetchIntroWindowOnce();
     }
 
@@ -548,6 +557,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
         zeroSpeedSinceMs = 0L;
         crawlSpeedSinceMs = 0L;
         prewarmedNextFallback = false;
+        statusHandler.removeCallbacks(directHttpStallRunnable);
 
         boolean isLocalTorrStream = playbackUrl.startsWith("http://127.0.0.1:8090/stream/");
         if (isLocalTorrStream) {
@@ -562,10 +572,21 @@ public class ExoPlayerActivity extends AppCompatActivity {
                 statusExecutor = Executors.newSingleThreadExecutor();
             }
 
-            // Fast-path: single-file movies with explicit Stremio fileIdx + video filename
-            // start ExoPlayer immediately in 0ms while keeping onPlayerError pack-resolution fallback.
+            // Build up to 3 distinct P2P swarm racers (primary + up to 2 fallback P2P entries)
+            final List<TorrServerManager.SwarmCandidate> racers = new ArrayList<>();
+            racers.add(new TorrServerManager.SwarmCandidate(-1, playbackUrl, targetFilename, torrHash));
+            for (int idx = nextFallbackIndex; idx < fallbackQueue.size() && racers.size() < 3; idx++) {
+                FallbackSourceEntry fb = fallbackQueue.get(idx);
+                if (fb != null && !TextUtils.isEmpty(fb.url)
+                    && fb.url.startsWith("http://127.0.0.1:8090/stream/")) {
+                    racers.add(new TorrServerManager.SwarmCandidate(idx, fb.url, fb.targetFilename, fb.torrHash));
+                }
+            }
+
+            // Fast-path only when there are no alternate P2P swarms to race against
             boolean canFastDirectStart =
-                isMovie
+                racers.size() == 1
+                    && isMovie
                     && hasExplicitFileIdx
                     && isDirectVideoFilename(targetFilename)
                     && TorrServerManager.isEchoHealthy();
@@ -581,16 +602,13 @@ public class ExoPlayerActivity extends AppCompatActivity {
                 return;
             }
 
-            final String rawUrl = playbackUrl;
             statusExecutor.execute(() -> {
                 TorrServerManager.ensureRunning(getApplicationContext());
-                String resolvedUrl = TorrServerManager.resolveExactStreamUrl(
-                    rawUrl,
-                    targetFilename,
+                TorrServerManager.SwarmRaceResult raceResult = TorrServerManager.raceSwarmCandidates(
+                    racers,
                     season,
                     episode,
                     isMovie,
-                    torrHash,
                     msg -> runOnUiThread(() -> {
                         if (gen == launchGeneration
                             && loadingText != null
@@ -604,18 +622,58 @@ public class ExoPlayerActivity extends AppCompatActivity {
                     if (finished || isFinishing() || isDestroyed() || player == null || gen != launchGeneration) {
                         return;
                     }
-                    if (TorrServerManager.DEAD_SWARM_SENTINEL.equals(resolvedUrl)) {
-                        if (!trySwitchToNextFallback("Fuente sin peers · Probando siguiente…")) {
+                    // Mark confirmed-dead raced fallback entries so they aren't retried
+                    if (raceResult.droppedQueueIndices != null && !raceResult.droppedQueueIndices.isEmpty()) {
+                        for (int qIdx : raceResult.droppedQueueIndices) {
+                            if (qIdx >= 0 && qIdx < fallbackQueue.size()) {
+                                FallbackSourceEntry deadFb = fallbackQueue.get(qIdx);
+                                if (deadFb != null && !TextUtils.isEmpty(deadFb.sourceId)
+                                    && !failedSourceIds.contains(deadFb.sourceId)) {
+                                    failedSourceIds.add(deadFb.sourceId);
+                                }
+                                fallbackQueue.set(qIdx, null);
+                            }
+                        }
+                    }
+
+                    if (raceResult.winnerQueueIndex == -2
+                        || TorrServerManager.DEAD_SWARM_SENTINEL.equals(raceResult.resolvedUrl)) {
+                        if (!trySwitchToNextFallback("Fuentes sin peers · Probando siguiente")) {
                             hadError = true;
                             errorMessage = "Sin peers activos";
                             finishWithResult();
                         }
                         return;
                     }
-                    playbackUrl = resolvedUrl;
-                    String resolvedHash = TorrServerManager.extractInfoHashFromUrl(resolvedUrl);
-                    if (TextUtils.isEmpty(torrHash) && !TextUtils.isEmpty(resolvedHash)) {
-                        torrHash = resolvedHash;
+
+                    if (raceResult.winnerQueueIndex >= 0 && raceResult.winnerQueueIndex < fallbackQueue.size()) {
+                        FallbackSourceEntry promoted = fallbackQueue.get(raceResult.winnerQueueIndex);
+                        if (promoted != null) {
+                            if (!TextUtils.isEmpty(activeSourceId) && !failedSourceIds.contains(activeSourceId)) {
+                                failedSourceIds.add(activeSourceId);
+                            }
+                            fallbackQueue.set(raceResult.winnerQueueIndex, null);
+                            activeSourceId = promoted.sourceId;
+                            playbackKind = promoted.kind;
+                            targetFilename = promoted.targetFilename;
+                            hasExplicitFileIdx = promoted.hasExplicitFileIdx;
+                            subtitleConfigs = promoted.subtitles;
+                            if (httpDataSourceFactory != null) {
+                                httpDataSourceFactory.setDefaultRequestProperties(promoted.headers);
+                            }
+                            hasAutoSelectedAudio = false;
+                            lastForcedAudioTrackKey = null;
+                        }
+                    }
+
+                    playbackUrl = raceResult.resolvedUrl;
+                    if (!TextUtils.isEmpty(raceResult.winnerHash)) {
+                        torrHash = raceResult.winnerHash;
+                    } else {
+                        String resolvedHash = TorrServerManager.extractInfoHashFromUrl(playbackUrl);
+                        if (TextUtils.isEmpty(torrHash) && !TextUtils.isEmpty(resolvedHash)) {
+                            torrHash = resolvedHash;
+                        }
                     }
                     player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
                     if (initialTimeSec > 10.0) {
@@ -627,12 +685,23 @@ public class ExoPlayerActivity extends AppCompatActivity {
                 });
             });
         } else {
-            player.setMediaItem(buildMediaItem(playbackUrl, false, subtitleConfigs));
+            isBuffering = true;
+            loadingOverlay.setVisibility(View.VISIBLE);
+            topBar.setVisibility(View.VISIBLE);
+            topBar.bringToFront();
+            if (loadingText != null) {
+                loadingText.setText(
+                    !TextUtils.isEmpty(initialStatusMessage) ? initialStatusMessage : "Cargando stream directo…"
+                );
+            }
+            boolean forceHls = "hls".equalsIgnoreCase(playbackKind);
+            player.setMediaItem(buildMediaItem(playbackUrl, forceHls, subtitleConfigs));
             if (initialTimeSec > 10.0) {
                 player.seekTo((long) (initialTimeSec * 1000.0));
             }
             player.prepare();
             player.setPlayWhenReady(true);
+            statusHandler.postDelayed(directHttpStallRunnable, DIRECT_HTTP_STALL_MS);
         }
     }
 
@@ -2038,6 +2107,7 @@ public class ExoPlayerActivity extends AppCompatActivity {
     private void stopStatusPolling() {
         statusPolling = false;
         statusHandler.removeCallbacks(statusPollRunnable);
+        statusHandler.removeCallbacks(directHttpStallRunnable);
     }
 
     private void pollTorrServerStatusOnce() {

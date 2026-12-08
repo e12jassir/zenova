@@ -282,7 +282,7 @@ export function buildBadges(
 
   if (sourceType === "jellyfin") {
     badges.push("Jellyfin");
-  } else if (sourceType === "archive") {
+  } else if (sourceType === "direct" || sourceType === "archive") {
     badges.push("Directo");
   } else if (requiresLocalEngine) {
     badges.push("P2P Local");
@@ -380,7 +380,10 @@ export function scoreStreamCandidate(
     else if (meta.hasForeignNonEs && !hasSpanish) score -= 160;
   }
 
-  if (meta.isDirectHttp) score += 140;
+  if (meta.isDirectHttp) {
+    // Direct HTTPS/HLS streams bypass residential ISP CGNAT/UDP throttling and open in ~1.5-2.5s
+    score += isNative ? (prefs.quality === "4k" ? 220 : 580) : 140;
+  }
   if (isNative) {
     // Native ExoPlayer + FFmpeg decodes MKV/AC3/EAC3/DTS directly.
     if (meta.container === "mp4") score += 25;
@@ -472,6 +475,7 @@ function isViableSwarmCandidate(
 ): boolean {
   if (!candidate.streamUrl) return false;
   if (candidate.meta.isDirectHttp || candidate.sourceType === "jellyfin") return true;
+  if (candidate.meta.codec === "AV1") return false;
   const seeds = candidate.meta.seeders ?? 0;
   if (seeds < 5) return false;
   const maxViableGb = prefs.quality === "4k" ? 28 : 13;

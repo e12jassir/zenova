@@ -18,6 +18,8 @@ import {
   canUseAndroidExoPlayer,
   EMBEDDED_TORRSERVER_URL,
   ensureAndroidTorrServer,
+  resolveAndroidDirectStreams,
+  type AndroidDirectStreamEntry,
 } from "./android-player";
 import { apiUrl, isNativeApp } from "./api";
 import { resolveJellyfinStream } from "./jellyfin";
@@ -297,6 +299,63 @@ function resolvedSourceToCandidate(
   };
 }
 
+function mapDirectLanguageCode(language?: string): string[] {
+  if (!language) return ["latino"];
+  const lower = language.toLowerCase();
+  if (lower.includes("cast")) return ["castellano"];
+  if (lower.includes("sub") || lower === "en" || lower.includes("eng")) return ["english"];
+  if (lower.includes("lat") || lower === "es" || lower.includes("esp")) return ["latino"];
+  return ["latino"];
+}
+
+function directEntryToCandidate(
+  entry: AndroidDirectStreamEntry,
+  index: number,
+  settings: ProfileSettings,
+): PlayableStreamCandidate {
+  const audioLanguages = mapDirectLanguageCode(entry.language);
+  const meta: ParsedStreamMetadata = {
+    resolution: mapQualityToResolution(entry.quality ?? "1080p"),
+    isCam: false,
+    hdr: null,
+    audioLanguages,
+    codec: "x264",
+    container: entry.kind === "hls" ? "hls" : "mp4",
+    isDirectHttp: true,
+  };
+
+  const langDisplay = audioLanguages.includes("castellano")
+    ? "Castellano"
+    : audioLanguages.includes("english")
+      ? "Subtitulado"
+      : "Latino";
+
+  return {
+    id: `direct:${entry.id}:${index}`,
+    sourceType: "direct",
+    addonId: "zenova-direct-hls",
+    addonName: entry.providerName || "Directo HD",
+    label: `1080p · ${langDisplay} · ${entry.providerName || "Directo HD"}`,
+    rawDetails: `${entry.providerName || "Directo HD"} (${langDisplay} · HLS)`,
+    streamUrl: entry.url,
+    kind: entry.kind === "mp4" ? "mp4" : "hls",
+    requiresLocalEngine: false,
+    requiresProxy: false,
+    requestHeaders: entry.headers,
+    subtitles: [],
+    meta,
+    score: scoreStreamCandidate(
+      meta,
+      true,
+      "direct",
+      settings.playbackPrefs,
+      false,
+      true,
+    ),
+    badges: buildBadges(meta, "direct", false),
+  };
+}
+
 async function fetchArchiveCandidates(
   item: MediaItem,
   settings: ProfileSettings,
@@ -472,26 +531,43 @@ async function fetchHybridSources(
   const { engine: effectiveEngine, isEmbeddedAndroid } = getEffectiveLocalEngine(settings);
   const hasEnabledAddons = effectiveAddons.some((a) => a.enabled);
 
-  const [jellyfinSource, addonResult, archiveCandidates, externalSubtitles] = await Promise.all([
-    hasJellyfin && settings.jellyfin
-      ? resolveJellyfinStream(settings.jellyfin, item, episode)
-      : Promise.resolve(null),
-    queryStremioAddons(
-      effectiveAddons,
-      item,
-      episode,
-      effectiveEngine,
-      settings.streamProxyUrl,
-      settings.playbackPrefs,
-    ),
-    fetchArchiveCandidates(item, settings),
-    fetchSubtitlesFastBounded(item.type, item.id, episode),
-    isEmbeddedAndroid && hasEnabledAddons ? ensureAndroidTorrServer() : Promise.resolve(null),
-  ]);
+  const isAndroidNative = canUseAndroidExoPlayer();
+  const [jellyfinSource, directEntries, addonResult, archiveCandidates, externalSubtitles] =
+    await Promise.all([
+      hasJellyfin && settings.jellyfin
+        ? resolveJellyfinStream(settings.jellyfin, item, episode)
+        : Promise.resolve(null),
+      isAndroidNative
+        ? resolveAndroidDirectStreams({
+            imdbId: item.id,
+            type: item.type,
+            season: episode?.season,
+            episode: episode?.episode,
+            preferredAudio: settings.playbackPrefs.audio,
+          })
+        : Promise.resolve([] as AndroidDirectStreamEntry[]),
+      queryStremioAddons(
+        effectiveAddons,
+        item,
+        episode,
+        effectiveEngine,
+        settings.streamProxyUrl,
+        settings.playbackPrefs,
+      ),
+      fetchArchiveCandidates(item, settings),
+      fetchSubtitlesFastBounded(item.type, item.id, episode),
+      isEmbeddedAndroid && hasEnabledAddons ? ensureAndroidTorrServer() : Promise.resolve(null),
+    ]);
 
   const all: PlayableStreamCandidate[] = [];
   if (jellyfinSource) {
     all.push(resolvedSourceToCandidate(jellyfinSource, "jellyfin", 0, settings));
+  }
+  for (let i = 0; i < directEntries.length; i++) {
+    const entry = directEntries[i];
+    if (entry?.url) {
+      all.push(directEntryToCandidate(entry, i, settings));
+    }
   }
   all.push(...addonResult.candidates, ...archiveCandidates);
 
@@ -563,8 +639,8 @@ export function prefetchHybridStreams(item: MediaItem, episode?: EpisodePointer)
   const key = hybridCacheKeyOf(item, episode, settings);
   const hit = hybridCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-    const top = hit.payload.candidates.find((c) => Boolean(c.streamUrl && c.infoHash));
-    if (top) void warmTorrServerCandidate(effectiveEngine, top);
+    const top = hit.payload.candidates[0];
+    if (top?.streamUrl && top.infoHash) void warmTorrServerCandidate(effectiveEngine, top);
     return;
   }
   if (hybridInFlight.has(key)) return;
@@ -572,8 +648,8 @@ export function prefetchHybridStreams(item: MediaItem, episode?: EpisodePointer)
   const pending = fetchHybridSources(item, episode, settings)
     .then((payload) => {
       hybridCache.set(key, { at: Date.now(), payload });
-      const top = payload.candidates.find((c) => Boolean(c.streamUrl && c.infoHash));
-      if (top) void warmTorrServerCandidate(effectiveEngine, top);
+      const top = payload.candidates[0];
+      if (top?.streamUrl && top.infoHash) void warmTorrServerCandidate(effectiveEngine, top);
       return payload;
     })
     .finally(() => {

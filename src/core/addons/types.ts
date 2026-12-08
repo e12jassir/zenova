@@ -64,7 +64,7 @@ export interface ParsedStreamMetadata {
 
 export interface PlayableStreamCandidate {
   readonly id: string;
-  readonly sourceType: "jellyfin" | "stremio-addon" | "archive";
+  readonly sourceType: "jellyfin" | "direct" | "stremio-addon" | "archive";
   readonly addonId: string;
   readonly addonName: string;
   readonly label: string;
